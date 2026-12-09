@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cardPosition, isCommittable, nextActiveIndex, parseQuery } from '../../assets/dist/iconstype.js';
+import { cardPosition, isCommittable, isExternalChange, nextActiveIndex, parseQuery } from '../../assets/dist/iconstype.js';
 
 const viewport = { width: 800, height: 600 };
 const card = { width: 300, height: 200 };
@@ -44,4 +44,10 @@ test('cardPosition flips above the field near the bottom of the viewport', () =>
 test('cardPosition stays inside the viewport', () => {
     assert.deepEqual(cardPosition({ top: 100, bottom: 140, left: 700 }, card, viewport), { top: 144, left: 496 });
     assert.deepEqual(cardPosition({ top: 10, bottom: 50, left: 0 }, { width: 300, height: 700 }, viewport), { top: 4, left: 4 });
+});
+
+test('isExternalChange accepts only a change dispatched by other code', () => {
+    assert.equal(isExternalChange({ isTrusted: false }, false), true);
+    assert.equal(isExternalChange({ isTrusted: true }, false), false);
+    assert.equal(isExternalChange({ isTrusted: false }, true), false);
 });

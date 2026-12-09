@@ -209,6 +209,18 @@ public function configureAssets(): Assets
 The `app` entry must import `./bootstrap.js` (the file that starts Stimulus) in
 the default mode, or call `startIconSearch()` in classic mode.
 
+### Setting the value from your code
+
+Write the new value into the input, then dispatch a `change` event. The widget
+closes its card, keeps the value and updates the preview:
+
+```js
+input.value = 'lucide:house';
+input.dispatchEvent(new Event('change', { bubbles: true }));
+```
+
+The widget ignores `input` events sent by code, so they do not open the card.
+
 ## Options
 
 | Option             | Type             | Default         | Description                                                                                       |

@@ -47,6 +47,10 @@ export function parseQuery(value, prefixes) {
     return { prefix: prefixes.includes(first) ? first : null, query: searchWords(rest.join(' ')) };
 }
 
+export function isExternalChange(event, notifying) {
+    return !event.isTrusted && !notifying;
+}
+
 export function isCommittable(value) {
     return value === '' || ICON_PATTERN.test(value);
 }
@@ -99,6 +103,7 @@ class IconSearch {
         this.grid = element.querySelector('.iconstype-grid');
         this.footer = element.querySelector('.iconstype-footer');
         this.committed = this.input.value.trim();
+        this.notifying = false;
         this.activeIndex = -1;
         this.setsLoaded = false;
         this.searchController = null;
@@ -110,6 +115,7 @@ class IconSearch {
             [this.input, 'click', () => this.openFromValue()],
             [this.input, 'input', (event) => this.onInputTyped(event)],
             [this.input, 'keydown', (event) => this.onInputKeydown(event)],
+            [this.input, 'change', (event) => this.onExternalChange(event)],
             [this.group, 'mousedown', (event) => this.keepFocusOnInput(event)],
             [this.card, 'mousedown', (event) => this.keepFocusOnInput(event)],
             [this.trigger, 'click', () => this.toggle()],
@@ -464,8 +470,20 @@ class IconSearch {
     }
 
     notifyChange() {
+        this.notifying = true;
         this.input.dispatchEvent(new Event('input', { bubbles: true }));
         this.input.dispatchEvent(new Event('change', { bubbles: true }));
+        this.notifying = false;
+    }
+
+    onExternalChange(event) {
+        if (!isExternalChange(event, this.notifying)) {
+            return;
+        }
+        this.close();
+        this.committed = this.input.value.trim();
+        this.refreshClearButton();
+        this.refreshPreview(this.committed);
     }
 
     refreshClearButton() {
