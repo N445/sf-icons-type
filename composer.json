@@ -1,0 +1,43 @@
+{
+    "name": "n445/sf-icons-type",
+    "description": "Symfony form type to pick an icon from Symfony UX Icons (Iconify sets)",
+    "type": "symfony-bundle",
+    "license": "MIT",
+    "keywords": [
+        "symfony",
+        "symfony-ux",
+        "form",
+        "icons",
+        "iconify"
+    ],
+    "require": {
+        "php": ">=8.2",
+        "symfony/cache": "^7.3 || ^8.0",
+        "symfony/form": "^7.3 || ^8.0",
+        "symfony/framework-bundle": "^7.3 || ^8.0",
+        "symfony/http-client": "^7.3 || ^8.0",
+        "symfony/twig-bundle": "^7.3 || ^8.0",
+        "symfony/ux-icons": "^2.20 || ^3.0",
+        "symfony/validator": "^7.3 || ^8.0"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^11.5 || ^12.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "N445\\IconsTypeBundle\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "N445\\IconsTypeBundle\\Tests\\": "tests/"
+        }
+    },
+    "config": {
+        "sort-packages": true
+    },
+    "suggest": {
+        "symfony/stimulus-bundle": "Loads the Stimulus controller of the widget automatically (default mode)",
+        "symfony/asset-mapper": "Serves the JavaScript and CSS of the widget without a build step"
+    }
+}

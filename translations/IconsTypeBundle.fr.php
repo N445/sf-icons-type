@@ -1,0 +1,15 @@
+<?php
+
+return [
+    'Choose an icon' => 'Choisir une icône',
+    'Clear the icon' => 'Effacer l’icône',
+    'Icon picker' => 'Sélecteur d’icônes',
+    'Search icons' => 'Rechercher une icône',
+    'Icon set' => 'Jeu d’icônes',
+    'All sets' => 'Tous',
+    'Icons' => 'Icônes',
+    'Type a word to search, for example "house".' => 'Tapez un mot pour chercher, par exemple « house ».',
+    'Loading icons…' => 'Chargement des icônes…',
+    'No icon matches this search. Try another word or another set.' => 'Aucune icône ne correspond. Essayez un autre mot ou un autre jeu.',
+    'The search failed. Check the connection and try again.' => 'La recherche a échoué. Vérifiez la connexion et réessayez.',
+];
