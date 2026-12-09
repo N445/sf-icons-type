@@ -7,6 +7,8 @@
   combobox: typing in it opens a card under the field and searches as you type.
 - The card holds a select to choose the icon set, and a grid of icons. Changing
   the set runs the search again with the same words.
+- Before the user types, the grid shows every icon of the selected set. More
+  icons load as the user scrolls (see `display_all_icons`).
 - A click on an icon, or `Enter` on the active icon, writes `prefix:name` into the
   input, shows the preview and closes the card.
 - A user can also type a full name such as `lucide:house`. The field keeps it when
@@ -68,10 +70,20 @@ The routes are:
 |--------------------|-----------------------|------------------------------------------|
 | `iconstype_sets`   | `/_icons-type/sets`   | the names of the icon sets               |
 | `iconstype_search` | `/_icons-type/search` | the icons that match a query, with SVG   |
+| `iconstype_browse` | `/_icons-type/browse` | one page of the icons of a set, with SVG |
 | `iconstype_svg`    | `/_icons-type/svg`    | the SVG of one icon, for the preview     |
 
 The routes are public. To restrict them, add an `access_control` rule, for example
 `{ path: ^/_icons-type, roles: ROLE_USER }`.
+
+The widget sends the `include_fonts` and `exclude_fonts` lists of its field with
+every request, signed with `kernel.secret`. The server checks the signature and
+the sets of Iconify, so a changed URL cannot reach an excluded set. A request for
+a set that the field does not allow gets a `400` response.
+
+`/_icons-type/browse` takes `prefix` (empty for the first allowed set), `offset`
+and `limit` (96 at most). It returns `prefix`, `name`, `total`, `next` (the next
+offset, or `null` on the last page) and `icons`.
 
 The bundle adds its form theme (`@IconsType/form/icon_search_widget.html.twig`) to
 `twig.form_themes`. You do not have to add it, except in EasyAdmin (see below).
@@ -160,7 +172,7 @@ the browser loads a controller that no widget uses.
 use N445\IconsTypeBundle\Form\IconSearchType;
 
 $builder->add('icon', IconSearchType::class, [
-    'icon_sets' => ['lucide', 'tabler', 'heroicons'],
+    'include_fonts' => ['lucide', 'tabler', 'heroicons'],
     'default_icon_set' => 'lucide',
     'required' => false,
 ]);
@@ -185,7 +197,7 @@ public function configureFields(string $pageName): iterable
 {
     yield Field::new('icon')
         ->setFormType(IconSearchType::class)
-        ->setFormTypeOptions(['icon_sets' => ['lucide', 'tabler']])
+        ->setFormTypeOptions(['include_fonts' => ['lucide', 'tabler']])
         ->addFormTheme('@IconsType/form/icon_search_widget.html.twig');
 }
 ```
@@ -223,15 +235,51 @@ The widget ignores `input` events sent by code, so they do not open the card.
 
 ## Options
 
-| Option             | Type             | Default         | Description                                                                                       |
-|--------------------|------------------|-----------------|---------------------------------------------------------------------------------------------------|
-| `icon_sets`        | `string[]\|null` | `null`          | The Iconify prefixes a user can search. `null` uses `IconSearchType::DEFAULT_ICON_SETS`.          |
-| `default_icon_set` | `string\|null`   | `null`          | The set selected in the select when the card opens. `null` selects "All sets".                     |
-| `placeholder`      | `string`         | `'prefix:name'` | The placeholder of the text input. An explicit `attr.placeholder` wins.                           |
+| Option              | Type           | Default         | Description                                                                                          |
+|---------------------|----------------|-----------------|------------------------------------------------------------------------------------------------------|
+| `include_fonts`     | `string[]`     | `[]`            | The Iconify prefixes in the select and in the search. `[]` allows every Iconify collection.          |
+| `exclude_fonts`     | `string[]`     | `[]`            | The prefixes removed from `include_fonts`, or from every collection when `include_fonts` is `[]`.    |
+| `display_all_icons` | `bool`         | `true`          | Before the user types, show the icons of the selected set, with infinite scroll. `false` shows a hint. |
+| `default_icon_set`  | `string\|null` | `null`          | The set selected when the card opens. `null` selects "All sets".                                     |
+| `placeholder`       | `string`       | `'prefix:name'` | The placeholder of the text input. An explicit `attr.placeholder` wins.                              |
 
-`IconSearchType::DEFAULT_ICON_SETS` is `lucide`, `tabler`, `heroicons`,
-`material-symbols`, `ph` (Phosphor), `mdi`, `bi` (Bootstrap Icons) and `fa6-solid`.
+Examples:
+
+```php
+// Two sets only.
+$builder->add('icon', IconSearchType::class, [
+    'include_fonts' => ['lucide', 'tabler'],
+    'default_icon_set' => 'lucide',
+]);
+
+// Every Iconify collection except Material Design Icons.
+$builder->add('icon', IconSearchType::class, [
+    'exclude_fonts' => ['mdi'],
+]);
+
+// The sets of include_fonts, minus the ones in exclude_fonts.
+$builder->add('icon', IconSearchType::class, [
+    'include_fonts' => ['lucide', 'tabler', 'mdi'],
+    'exclude_fonts' => ['mdi'],
+    'display_all_icons' => false,
+]);
+```
+
+The type trims the prefixes, writes them in lowercase and removes duplicates. It
+throws an `InvalidOptionsException` when:
+
+- a prefix is not a valid Iconify prefix, such as `Bad!`;
+- `exclude_fonts` removes every set of `include_fonts`;
+- `default_icon_set` is in `exclude_fonts`, or is not in `include_fonts` when that
+  list is not empty.
+
 The full list of prefixes is on [icon-sets.iconify.design](https://icon-sets.iconify.design/).
+With `include_fonts` set to `[]`, the select lists every collection that the
+Iconify `/collections` endpoint returns. The bundle caches that list in `cache.app`.
+
+When "All sets" is selected and the field is empty, the grid shows the icons of
+`default_icon_set`, or of the first allowed set. The footer of the card shows the
+name of that set.
 
 All other options of `TextType` work, such as `required`, `disabled` or `attr`.
 

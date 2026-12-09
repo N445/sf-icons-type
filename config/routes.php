@@ -12,6 +12,10 @@ return static function (RoutingConfigurator $routes): void {
         ->controller([IconsController::class, 'search'])
         ->methods(['GET']);
 
+    $routes->add('iconstype_browse', '/_icons-type/browse')
+        ->controller([IconsController::class, 'browse'])
+        ->methods(['GET']);
+
     $routes->add('iconstype_svg', '/_icons-type/svg')
         ->controller([IconsController::class, 'svg'])
         ->methods(['GET']);

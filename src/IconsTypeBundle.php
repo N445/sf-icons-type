@@ -4,6 +4,7 @@ namespace N445\IconsTypeBundle;
 
 use N445\IconsTypeBundle\Controller\IconsController;
 use N445\IconsTypeBundle\Form\IconSearchType;
+use N445\IconsTypeBundle\Iconify\FontScopeSigner;
 use N445\IconsTypeBundle\Iconify\IconifyClient;
 use Symfony\Component\AssetMapper\AssetMapperInterface;
 use Symfony\Component\Config\Definition\Configurator\DefinitionConfigurator;
@@ -11,6 +12,7 @@ use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 use Symfony\Component\HttpKernel\Bundle\AbstractBundle;
 
+use function Symfony\Component\DependencyInjection\Loader\Configurator\param;
 use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
 
 final class IconsTypeBundle extends AbstractBundle
@@ -30,12 +32,15 @@ final class IconsTypeBundle extends AbstractBundle
         $services->set(IconifyClient::class)
             ->args([service('http_client'), service('cache.app')]);
 
+        $services->set(FontScopeSigner::class)
+            ->args([param('kernel.secret')]);
+
         $services->set(IconsController::class)
-            ->args([service(IconifyClient::class)])
+            ->args([service(IconifyClient::class), service(FontScopeSigner::class)])
             ->tag('controller.service_arguments');
 
         $services->set(IconSearchType::class)
-            ->args([$config['stimulus']])
+            ->args([service(FontScopeSigner::class), $config['stimulus']])
             ->tag('form.type');
     }
 

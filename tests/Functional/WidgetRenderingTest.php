@@ -18,7 +18,7 @@ final class WidgetRenderingTest extends TestCase
         $html = $this->renderWidget(new TestKernel(stimulus: true));
 
         self::assertStringContainsString('data-controller="n445--sf-icons-type--icon-search"', $html);
-        self::assertStringContainsString('data-n445--sf-icons-type--icon-search-search-url-value="/_icons-type/search"', $html);
+        self::assertStringContainsString('data-n445--sf-icons-type--icon-search-search-url-value="/_icons-type/search?include=', $html);
         self::assertStringContainsString('data-n445--sf-icons-type--icon-search-icon-sets-value="lucide,tabler"', $html);
         self::assertStringNotContainsString('data-iconstype-search-url', $html);
     }
@@ -29,9 +29,20 @@ final class WidgetRenderingTest extends TestCase
 
         self::assertStringNotContainsString('data-controller', $html);
         self::assertMatchesRegularExpression('/<div class="iconstype" data-iconstype[ >]/', $html);
-        self::assertStringContainsString('data-iconstype-sets-url="/_icons-type/sets"', $html);
         self::assertStringContainsString('data-iconstype-svg-url="/_icons-type/svg"', $html);
         self::assertStringContainsString('data-iconstype-default-icon-set="tabler"', $html);
+        self::assertStringContainsString('data-iconstype-display-all-icons="1"', $html);
+    }
+
+    public function testTheUrlsCarryTheSignedScopeOfTheField(): void
+    {
+        $html = $this->renderWidget(new TestKernel(stimulus: false));
+        $scope = 'include=lucide,tabler,mdi&amp;exclude=mdi&amp;signature=';
+
+        self::assertStringContainsString('data-iconstype-browse-url="/_icons-type/browse?'.$scope, $html);
+        self::assertStringContainsString('data-iconstype-search-url="/_icons-type/search?'.$scope, $html);
+        self::assertStringContainsString('data-iconstype-sets-url="/_icons-type/sets?'.$scope, $html);
+        self::assertStringContainsString('data-browse="%set%: %count% icons"', $html);
     }
 
     public function testTheWidgetKeepsTheValueAndIsAccessible(): void
@@ -68,7 +79,8 @@ final class WidgetRenderingTest extends TestCase
         $kernel->boot();
         $container = $kernel->getContainer();
         $form = $container->get('test.form_factory')->createNamed('icon', IconSearchType::class, 'lucide:house', [
-            'icon_sets' => ['lucide', 'tabler'],
+            'include_fonts' => ['lucide', 'tabler', 'mdi'],
+            'exclude_fonts' => ['mdi'],
             'default_icon_set' => 'tabler',
         ]);
         $html = $container->get('test.twig')->createTemplate('{{ form_widget(form) }}')->render(['form' => $form->createView()]);

@@ -2,11 +2,13 @@
     {%- set card_id = id ~ '_iconstype_card' -%}
     {%- set listbox_id = id ~ '_iconstype_listbox' -%}
     {%- set config = {
-        'sets-url': path('iconstype_sets'),
-        'search-url': path('iconstype_search'),
+        'sets-url': path('iconstype_sets', iconstype_scope),
+        'search-url': path('iconstype_search', iconstype_scope),
+        'browse-url': path('iconstype_browse', iconstype_scope),
         'svg-url': path('iconstype_svg'),
         'icon-sets': icon_sets|join(','),
         'default-icon-set': default_icon_set ?? '',
+        'display-all-icons': display_all_icons ? '1' : '0',
     } -%}
     {%- set attr = attr|merge({
         class: (attr.class|default('') ~ ' iconstype-input')|trim,
@@ -48,7 +50,8 @@
                 data-loading="{{ 'Loading icons…'|trans({}, 'IconsTypeBundle') }}"
                 data-empty="{{ 'No icon matches this search. Try another word or another set.'|trans({}, 'IconsTypeBundle') }}"
                 data-error="{{ 'The search failed. Check the connection and try again.'|trans({}, 'IconsTypeBundle') }}"
-                data-results="{{ 'Icons found: %count%'|trans({}, 'IconsTypeBundle') }}"></p>
+                data-results="{{ 'Icons found: %count%'|trans({}, 'IconsTypeBundle') }}"
+                data-browse="{{ '%set%: %count% icons'|trans({}, 'IconsTypeBundle') }}"></p>
             <div class="iconstype-grid" id="{{ listbox_id }}" role="listbox" aria-label="{{ 'Icons'|trans({}, 'IconsTypeBundle') }}"></div>
             <p class="iconstype-footer" aria-hidden="true"></p>
         </div>

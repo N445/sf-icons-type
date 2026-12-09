@@ -3,12 +3,15 @@
 namespace N445\IconsTypeBundle\Tests\Controller;
 
 use N445\IconsTypeBundle\Controller\IconsController;
+use N445\IconsTypeBundle\Iconify\FontScopeSigner;
 use N445\IconsTypeBundle\Iconify\IconifyClient;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\JsonMockResponse;
 use Symfony\Component\HttpClient\Response\MockResponse;
+use Symfony\Component\HttpFoundation\JsonResponse;
+use Symfony\Component\HttpFoundation\Request;
 
 final class IconsControllerTest extends TestCase
 {
@@ -16,49 +19,119 @@ final class IconsControllerTest extends TestCase
 
     public function testSearchReturnsNamesWithSvgMarkup(): void
     {
-        $response = $this->controller()->search('house', 'lucide,tabler');
-        $icons = json_decode($response->getContent(), true);
+        $response = $this->controller()->search($this->scoped(['lucide', 'tabler']), 'house');
+        $icons = $this->json($response);
 
         self::assertSame(200, $response->getStatusCode());
         self::assertSame(['lucide:house', 'tabler:home', 'tabler:house'], array_column($icons, 'name'));
         self::assertSame('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true"><path d="M1 1"/></svg>', $icons[0]['svg']);
         self::assertStringContainsString('viewBox="0 0 32 32"', $icons[1]['svg']);
         self::assertStringContainsString('<path d="M2 2"/>', $icons[2]['svg'], 'An alias renders the icon of its parent.');
-        self::assertStringContainsString('prefixes=lucide%2Ctabler', $this->requestedUrls[0]);
+        self::assertStringContainsString('prefixes=lucide%2Ctabler', $this->searchUrl());
     }
 
     public function testSearchIsCached(): void
     {
         $controller = $this->controller();
 
-        $controller->search('house', 'lucide,tabler');
-        $controller->search('house', 'lucide,tabler');
+        $controller->search($this->scoped(['lucide', 'tabler']), 'house');
+        $controller->search($this->scoped(['lucide', 'tabler']), 'house');
 
-        self::assertCount(3, $this->requestedUrls);
+        self::assertCount(5, $this->requestedUrls);
     }
 
-    public function testSearchIgnoresInvalidPrefixesAndEmptyQueries(): void
+    public function testSearchInAllSetsSendsEveryAllowedPrefixAndDropsExcludedIcons(): void
+    {
+        $icons = $this->json($this->controller()->search($this->scoped([], ['mdi']), 'house'));
+
+        self::assertSame(['lucide:house', 'tabler:home', 'tabler:house'], array_column($icons, 'name'));
+        self::assertStringContainsString('prefixes=lucide%2Ctabler&', $this->searchUrl());
+    }
+
+    public function testSearchRejectsAnExcludedOrUnknownPrefix(): void
     {
         $controller = $this->controller();
 
-        self::assertSame('[]', $controller->search('  ', 'lucide')->getContent());
-        self::assertSame('[]', $controller->search('house', '../etc,UPPER')->getContent());
-        self::assertSame([], $this->requestedUrls);
+        self::assertSame(400, $controller->search($this->scoped([], ['mdi']), 'house', 'mdi')->getStatusCode());
+        self::assertSame(400, $controller->search($this->scoped(['lucide']), 'house', 'tabler')->getStatusCode());
+        self::assertSame(400, $controller->search($this->scoped(['lucide']), 'house', '../etc')->getStatusCode());
+        self::assertNull($this->searchUrl());
     }
 
-    public function testSetsReturnsTheNamesOfTheRequestedPrefixes(): void
+    public function testATamperedScopeGets400(): void
     {
-        $sets = json_decode($this->controller()->sets('lucide,unknown,Bad!')->getContent(), true);
+        $request = $this->scoped([], ['mdi']);
+        $request->query->set('exclude', '');
+        $controller = $this->controller();
 
-        self::assertSame([
-            ['prefix' => 'lucide', 'name' => 'Lucide'],
-            ['prefix' => 'unknown', 'name' => 'unknown'],
-        ], $sets);
+        self::assertSame(400, $controller->search($request, 'house')->getStatusCode());
+        self::assertSame(400, $controller->browse($request, 'mdi')->getStatusCode());
+        self::assertSame(400, $controller->sets($request)->getStatusCode());
+    }
+
+    public function testSearchReturnsNothingForAnEmptyQuery(): void
+    {
+        self::assertSame('[]', $this->controller()->search($this->scoped(['lucide']), '  ')->getContent());
+        self::assertNull($this->searchUrl());
+    }
+
+    public function testSetsReturnsTheAllowedSetsWithTheirNames(): void
+    {
+        self::assertSame(
+            [['prefix' => 'lucide', 'name' => 'Lucide'], ['prefix' => 'tabler', 'name' => 'Tabler Icons']],
+            $this->json($this->controller()->sets($this->scoped([], ['mdi']))),
+        );
+        self::assertSame(
+            [['prefix' => 'tabler', 'name' => 'Tabler Icons']],
+            $this->json($this->controller()->sets($this->scoped(['tabler', 'unknown']))),
+        );
+    }
+
+    public function testBrowseReturnsOnePageOfTheSetWithTheNextOffset(): void
+    {
+        $page = $this->json($this->controller()->browse($this->scoped(['lucide']), 'lucide', 1, 2));
+
+        self::assertSame('lucide', $page['prefix']);
+        self::assertSame('Lucide', $page['name']);
+        self::assertSame(4, $page['total']);
+        self::assertSame(3, $page['next']);
+        self::assertSame(['lucide:star', 'lucide:sun'], array_column($page['icons'], 'name'));
+        self::assertStringContainsString('icons=star%2Csun', end($this->requestedUrls));
+    }
+
+    public function testBrowseEndsOnTheLastPage(): void
+    {
+        $page = $this->json($this->controller()->browse($this->scoped(['lucide']), 'lucide', 3, 2));
+
+        self::assertNull($page['next']);
+        self::assertSame(['lucide:moon'], array_column($page['icons'], 'name'));
+    }
+
+    public function testBrowseWithoutPrefixUsesTheFirstAllowedSet(): void
+    {
+        self::assertSame('tabler', $this->json($this->controller()->browse($this->scoped(['tabler', 'lucide'])))['prefix']);
+    }
+
+    public function testBrowseCapsTheLimit(): void
+    {
+        $page = $this->json($this->controller()->browse($this->scoped(['tabler']), 'tabler', 0, 5000));
+
+        self::assertSame(200, $page['total']);
+        self::assertSame(IconsController::MAX_PAGE_SIZE, $page['next']);
+    }
+
+    public function testBrowseRejectsAnExcludedOrUnknownSet(): void
+    {
+        $controller = $this->controller();
+
+        self::assertSame(400, $controller->browse($this->scoped([], ['mdi']), 'mdi')->getStatusCode());
+        self::assertSame(400, $controller->browse($this->scoped(['lucide']), 'tabler')->getStatusCode());
+        self::assertSame(400, $controller->browse($this->scoped([]), 'nope')->getStatusCode());
     }
 
     public function testSvgReturnsTheMarkupOfOneIcon(): void
     {
-        $data = json_decode($this->controller()->svg('lucide:house')->getContent(), true);
+        $data = $this->json($this->controller()->svg('lucide:house'));
 
         self::assertStringContainsString('<path d="M1 1"/>', $data['svg']);
     }
@@ -76,18 +149,41 @@ final class IconsControllerTest extends TestCase
         $httpClient = new MockHttpClient(function (string $method, string $url) {
             $this->requestedUrls[] = $url;
 
-            return $this->iconifyResponse(parse_url($url, \PHP_URL_PATH));
+            return $this->iconifyResponse($url);
         });
 
-        return new IconsController(new IconifyClient($httpClient, new ArrayAdapter()));
+        return new IconsController(new IconifyClient($httpClient, new ArrayAdapter()), new FontScopeSigner('secret'));
     }
 
-    private function iconifyResponse(string $path): MockResponse
+    private function scoped(array $include, array $exclude = []): Request
     {
-        return match ($path) {
-            '/search' => new JsonMockResponse(['icons' => ['lucide:house', 'tabler:home', 'tabler:house', 'tabler:missing']]),
-            '/collections' => new JsonMockResponse(['lucide' => ['name' => 'Lucide'], 'tabler' => ['name' => 'Tabler Icons']]),
-            '/lucide.json' => new JsonMockResponse(['prefix' => 'lucide', 'width' => 24, 'height' => 24, 'icons' => ['house' => ['body' => '<path d="M1 1"/>']]]),
+        return new Request((new FontScopeSigner('secret'))->scope($include, $exclude));
+    }
+
+    private function json(JsonResponse $response): array
+    {
+        return json_decode($response->getContent(), true);
+    }
+
+    private function searchUrl(): ?string
+    {
+        $urls = array_filter($this->requestedUrls, static fn (string $url) => str_contains($url, '/search?'));
+
+        return reset($urls) ?: null;
+    }
+
+    private function iconifyResponse(string $url): MockResponse
+    {
+        parse_str((string) parse_url($url, \PHP_URL_QUERY), $query);
+
+        return match (parse_url($url, \PHP_URL_PATH)) {
+            '/search' => new JsonMockResponse(['icons' => ['lucide:house', 'mdi:house', 'tabler:home', 'tabler:house', 'tabler:missing']]),
+            '/collections' => new JsonMockResponse(['lucide' => ['name' => 'Lucide'], 'tabler' => ['name' => 'Tabler Icons'], 'mdi' => ['name' => 'Material Design Icons']]),
+            '/collection' => new JsonMockResponse('tabler' === $query['prefix']
+                ? ['prefix' => 'tabler', 'uncategorized' => array_map(static fn (int $number) => 'icon-'.$number, range(1, 200))]
+                : ['prefix' => $query['prefix'], 'uncategorized' => ['house', 'star'], 'categories' => ['Weather' => ['sun', 'moon', 'star']]]),
+            '/lucide.json' => new JsonMockResponse(['prefix' => 'lucide', 'width' => 24, 'height' => 24, 'icons' => array_fill_keys(explode(',', $query['icons']), ['body' => '<path d="M1 1"/>'])]),
+            '/mdi.json' => new JsonMockResponse(['prefix' => 'mdi', 'icons' => ['house' => ['body' => '<path d="M3 3"/>']]]),
             '/tabler.json' => new JsonMockResponse([
                 'prefix' => 'tabler',
                 'icons' => ['home' => ['body' => '<path d="M2 2"/>', 'width' => 32, 'height' => 32]],

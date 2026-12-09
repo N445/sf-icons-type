@@ -204,7 +204,8 @@
     text-align: center;
 }
 
-.iconstype[data-iconstype-state="results"] .iconstype-status {
+.iconstype[data-iconstype-state="results"] .iconstype-status,
+.iconstype[data-iconstype-state="browse"] .iconstype-status {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -270,6 +271,14 @@
     border-radius: 50%;
 }
 
+.iconstype-more {
+    grid-column: 1 / -1;
+    padding: 0.625rem;
+    font-size: 0.8125em;
+    color: var(--iconstype-muted-color);
+    text-align: center;
+}
+
 .iconstype-footer {
     display: none;
     margin: 0;
@@ -283,7 +292,8 @@
     border-top: 1px solid var(--iconstype-border-color);
 }
 
-.iconstype[data-iconstype-state="results"] .iconstype-footer {
+.iconstype[data-iconstype-state="results"] .iconstype-footer,
+.iconstype[data-iconstype-state="browse"] .iconstype-footer {
     display: block;
 }
 

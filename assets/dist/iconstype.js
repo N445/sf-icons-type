@@ -9,9 +9,11 @@ function readDatasetOptions(element) {
     return {
         setsUrl: element.dataset.iconstypeSetsUrl,
         searchUrl: element.dataset.iconstypeSearchUrl,
+        browseUrl: element.dataset.iconstypeBrowseUrl,
         svgUrl: element.dataset.iconstypeSvgUrl,
         iconSets: element.dataset.iconstypeIconSets,
         defaultIconSet: element.dataset.iconstypeDefaultIconSet,
+        displayAllIcons: element.dataset.iconstypeDisplayAllIcons !== '0',
     };
 }
 
@@ -105,9 +107,13 @@ class IconSearch {
         this.committed = this.input.value.trim();
         this.notifying = false;
         this.activeIndex = -1;
-        this.setsLoaded = false;
-        this.searchController = null;
+        this.setsLoaded = null;
+        this.requestController = null;
         this.previewController = null;
+        this.browsing = null;
+        this.loadingMore = false;
+        this.moreRow = this.createMoreRow();
+        this.moreObserver = null;
         this.debouncedSearch = debounce(() => this.search(), SEARCH_DELAY);
         this.debouncedPreview = debounce(() => this.refreshPreview(this.input.value.trim()), SEARCH_DELAY);
         this.onViewportChange = () => this.placeCard();
@@ -132,6 +138,7 @@ class IconSearch {
         this.listeners.forEach(([target, type, listener]) => target.addEventListener(type, listener));
         this.trigger.disabled = this.isLocked();
         this.anchorCard();
+        this.moreObserver = new IntersectionObserver((entries) => this.onMoreRowSeen(entries), { root: this.grid, rootMargin: '0px 0px 96px 0px' });
         this.refreshClearButton();
         this.refreshPreview(this.committed);
     }
@@ -141,6 +148,7 @@ class IconSearch {
         this.listeners.forEach(([target, type, listener]) => target.removeEventListener(type, listener));
         this.debouncedSearch.cancel();
         this.debouncedPreview.cancel();
+        this.moreObserver.disconnect();
     }
 
     anchorCard() {
@@ -181,12 +189,14 @@ class IconSearch {
         this.openFromValue();
     }
 
-    openFromValue() {
+    async openFromValue() {
         if (this.isOpen() || this.isLocked()) {
             return;
         }
         this.open();
         this.input.select();
+        this.showStatus('loading');
+        await this.loadSetNames();
         this.syncSetWithValue();
         this.search();
     }
@@ -212,7 +222,7 @@ class IconSearch {
         window.removeEventListener('scroll', this.onViewportChange, { capture: true });
         window.removeEventListener('resize', this.onViewportChange);
         this.debouncedSearch.cancel();
-        this.searchController?.abort();
+        this.requestController?.abort();
         this.setActive(-1);
     }
 
@@ -333,70 +343,146 @@ class IconSearch {
         }
     }
 
-    async loadSetNames() {
-        if (this.setsLoaded || !this.prefixes.length) {
-            return;
-        }
-        this.setsLoaded = true;
-        const response = await fetch(urlWith(this.config.setsUrl, { prefixes: this.prefixes.join(',') })).catch(() => null);
-        if (!response?.ok) {
-            this.setsLoaded = false;
-            return;
-        }
-        const sets = await response.json();
-        sets.forEach((set) => this.renameOption(set));
+    loadSetNames() {
+        this.setsLoaded ??= fetch(urlWith(this.config.setsUrl, {}))
+            .then((response) => (response.ok ? response.json() : Promise.reject(response)))
+            .then((sets) => this.fillSets(sets))
+            .catch(() => {
+                this.setsLoaded = null;
+            });
+        return this.setsLoaded;
     }
 
-    renameOption(set) {
-        const option = Array.from(this.setSelect.options).find((candidate) => candidate.value === set.prefix);
-        if (option) {
-            option.textContent = set.name;
-        }
-    }
-
-    selectedPrefixes() {
-        return this.setSelect.value ? [this.setSelect.value] : this.prefixes;
+    fillSets(sets) {
+        const selected = this.setSelect.value;
+        this.prefixes = sets.map((set) => set.prefix);
+        this.setSelect.replaceChildren(this.setSelect.options[0], ...sets.map((set) => new Option(set.name, set.prefix)));
+        this.setSelect.value = this.prefixes.includes(selected) ? selected : '';
     }
 
     async search() {
         this.debouncedSearch.cancel();
-        this.searchController?.abort();
         const { query } = parseQuery(this.input.value, this.prefixes);
-        if (!query) {
+        if (query) {
+            this.searchIcons(query);
+            return;
+        }
+        if (!this.config.displayAllIcons) {
             this.showResults([], 'hint');
             return;
         }
-        this.searchController = new AbortController();
-        this.showStatus('loading');
-        this.grid.setAttribute('aria-busy', 'true');
-        try {
-            const url = urlWith(this.config.searchUrl, { query, prefixes: this.selectedPrefixes().join(',') });
-            const response = await fetch(url, { signal: this.searchController.signal, headers: { Accept: 'application/json' } });
-            if (!response.ok) {
-                throw new Error(`Icon search failed with status ${response.status}`);
-            }
-            const icons = await response.json();
+        this.browse();
+    }
+
+    async searchIcons(query) {
+        const icons = await this.fetchFirstPage(this.config.searchUrl, { query, prefixes: this.setSelect.value });
+        if (icons) {
             this.showResults(icons, icons.length ? 'results' : 'empty');
-        } catch (error) {
-            if (error.name !== 'AbortError') {
-                this.showResults([], 'error');
-            }
         }
     }
 
-    showStatus(state, count = 0) {
+    async browse() {
+        const prefix = this.setSelect.value || this.config.defaultIconSet || '';
+        const page = await this.fetchFirstPage(this.config.browseUrl, { prefix, offset: 0 });
+        if (page) {
+            this.showResults(page.icons, 'browse', { count: page.total, set: page.name }, page);
+        }
+    }
+
+    async fetchFirstPage(base, parameters) {
+        this.requestController?.abort();
+        this.requestController = new AbortController();
+        this.showStatus('loading');
+        this.grid.setAttribute('aria-busy', 'true');
+        try {
+            return await this.fetchJson(base, parameters);
+        } catch (error) {
+            this.failUnlessAborted(error);
+            return null;
+        }
+    }
+
+    async fetchJson(base, parameters) {
+        const response = await fetch(urlWith(base, parameters), { signal: this.requestController.signal, headers: { Accept: 'application/json' } });
+        if (!response.ok) {
+            throw new Error(`Icon request failed with status ${response.status}`);
+        }
+        return response.json();
+    }
+
+    failUnlessAborted(error) {
+        if (error.name !== 'AbortError') {
+            this.showResults([], 'error');
+        }
+    }
+
+    onMoreRowSeen(entries) {
+        if (entries.some((entry) => entry.isIntersecting)) {
+            this.loadMore();
+        }
+    }
+
+    async loadMore() {
+        if (this.loadingMore || this.browsing?.next == null) {
+            return;
+        }
+        this.loadingMore = true;
+        try {
+            const page = await this.fetchJson(this.config.browseUrl, { prefix: this.browsing.prefix, offset: this.browsing.next });
+            this.appendOptions(page.icons);
+            this.browsing.next = page.next;
+        } catch (error) {
+            this.stopBrowsingUnlessAborted(error);
+        }
+        this.loadingMore = false;
+        this.refreshMoreRow();
+    }
+
+    stopBrowsingUnlessAborted(error) {
+        if (error.name !== 'AbortError') {
+            this.browsing.next = null;
+        }
+    }
+
+    createMoreRow() {
+        const row = document.createElement('div');
+        row.className = 'iconstype-more';
+        row.setAttribute('role', 'none');
+        row.setAttribute('aria-hidden', 'true');
+        row.textContent = this.status.dataset.loading;
+        return row;
+    }
+
+    refreshMoreRow() {
+        this.moreObserver.disconnect();
+        this.moreRow.remove();
+        if (this.browsing?.next == null) {
+            return;
+        }
+        this.grid.append(this.moreRow);
+        this.moreObserver.observe(this.moreRow);
+    }
+
+    appendOptions(icons) {
+        const start = this.optionElements().length;
+        this.moreRow.before(...icons.map((icon, index) => this.optionElement(icon, start + index)));
+    }
+
+    showStatus(state, details = {}) {
         this.element.dataset.iconstypeState = state;
-        this.status.textContent = this.status.dataset[state].replace('%count%', count);
+        this.status.textContent = this.status.dataset[state].replace('%count%', details.count ?? 0).replace('%set%', details.set ?? '');
         this.placeCard();
     }
 
-    showResults(icons, state) {
+    showResults(icons, state, details = { count: icons.length }, page = null) {
         this.grid.removeAttribute('aria-busy');
+        this.browsing = page && { prefix: page.prefix, next: page.next };
         this.activeIndex = -1;
         this.grid.replaceChildren(...icons.map((icon, index) => this.optionElement(icon, index)));
         this.grid.scrollTop = 0;
-        this.showStatus(state, icons.length);
+        this.showStatus(state, details);
         this.setActive(-1);
+        this.refreshMoreRow();
     }
 
     optionElement(icon, index) {
@@ -414,7 +500,7 @@ class IconSearch {
     }
 
     optionElements() {
-        return Array.from(this.grid.children);
+        return Array.from(this.grid.querySelectorAll(':scope > .iconstype-option'));
     }
 
     setActive(index) {

@@ -23,12 +23,37 @@ final readonly class IconifyClient
      */
     public function sets(array $prefixes): array
     {
-        $collections = $this->cache->get('iconstype.collections', fn () => $this->request('/collections')->toArray());
+        return array_map(fn (string $prefix) => ['prefix' => $prefix, 'name' => $this->setName($prefix)], $prefixes);
+    }
 
-        return array_map(
-            static fn (string $prefix) => ['prefix' => $prefix, 'name' => $collections[$prefix]['name'] ?? $prefix],
-            $prefixes,
-        );
+    /**
+     * @return string[] the prefixes of every Iconify collection
+     */
+    public function prefixes(): array
+    {
+        return array_map('strval', array_keys($this->collections()));
+    }
+
+    public function setName(string $prefix): string
+    {
+        return $this->collections()[$prefix]['name'] ?? $prefix;
+    }
+
+    /**
+     * @return array{total: int, next: int|null, icons: list<array{name: string, svg: string}>}
+     */
+    public function browse(string $prefix, int $offset, int $limit): array
+    {
+        $names = $this->iconNames($prefix);
+        $page = \array_slice($names, $offset, $limit);
+        $key = 'iconstype.browse.'.hash('xxh128', $prefix.'|'.$offset.'|'.$limit);
+        $next = $offset + $limit;
+
+        return [
+            'total' => \count($names),
+            'next' => $next < \count($names) ? $next : null,
+            'icons' => $this->cache->get($key, fn () => $this->withSvgs($page)),
+        ];
     }
 
     /**
@@ -42,18 +67,47 @@ final readonly class IconifyClient
 
         return $this->cache->get($key, function () use ($query, $prefixes, $limit) {
             $names = $this->request('/search', ['query' => $query, 'prefixes' => implode(',', $prefixes), 'limit' => $limit])->toArray()['icons'] ?? [];
-            $svgs = $this->fetchSvgs($names);
 
-            return array_values(array_map(
-                static fn (string $name) => ['name' => $name, 'svg' => $svgs[$name]],
-                array_filter($names, static fn (string $name) => isset($svgs[$name])),
-            ));
+            return $this->withSvgs($names);
         });
     }
 
     public function svg(string $icon): ?string
     {
         return $this->cache->get('iconstype.svg.'.hash('xxh128', $icon), fn () => $this->fetchSvgs([$icon])[$icon] ?? null);
+    }
+
+    private function collections(): array
+    {
+        return $this->cache->get('iconstype.collections', fn () => $this->request('/collections')->toArray());
+    }
+
+    /**
+     * @return string[] names as "prefix:name"
+     */
+    private function iconNames(string $prefix): array
+    {
+        return $this->cache->get('iconstype.collection.'.$prefix, function () use ($prefix) {
+            $collection = $this->request('/collection', ['prefix' => $prefix])->toArray();
+            $names = array_merge($collection['uncategorized'] ?? [], ...array_values($collection['categories'] ?? []));
+
+            return array_values(array_unique(array_map(static fn (string $name) => $prefix.':'.$name, $names)));
+        });
+    }
+
+    /**
+     * @param string[] $names names as "prefix:name"
+     *
+     * @return list<array{name: string, svg: string}>
+     */
+    private function withSvgs(array $names): array
+    {
+        $svgs = $this->fetchSvgs($names);
+
+        return array_values(array_map(
+            static fn (string $name) => ['name' => $name, 'svg' => $svgs[$name]],
+            array_filter($names, static fn (string $name) => isset($svgs[$name])),
+        ));
     }
 
     /**
