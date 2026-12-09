@@ -1,0 +1,37 @@
+{
+    "name": "@n445/sf-icons-type",
+    "description": "Icon picker for the IconSearchType form type of n445/sf-icons-type",
+    "version": "1.0.0",
+    "license": "MIT",
+    "private": true,
+    "type": "module",
+    "keywords": [
+        "symfony-ux"
+    ],
+    "main": "dist/controller.js",
+    "exports": {
+        ".": "./dist/controller.js",
+        "./iconstype.js": "./dist/iconstype.js",
+        "./style.css": "./dist/style.css"
+    },
+    "symfony": {
+        "controllers": {
+            "icon-search": {
+                "main": "dist/controller.js",
+                "webpackMode": "eager",
+                "fetch": "eager",
+                "enabled": true,
+                "autoimport": {
+                    "@n445/sf-icons-type/dist/style.css": true
+                }
+            }
+        },
+        "importmap": {
+            "@hotwired/stimulus": "^3.0.0",
+            "@n445/sf-icons-type": "path:%PACKAGE%/dist/controller.js"
+        }
+    },
+    "peerDependencies": {
+        "@hotwired/stimulus": "^3.0.0"
+    }
+}
