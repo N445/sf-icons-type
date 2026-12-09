@@ -10,6 +10,7 @@ final readonly class IconifyClient
 {
     private const ENDPOINT = 'https://api.iconify.design';
     private const SAMPLES_PER_SET = 2;
+    private const ANIMATED_TAG = 'Contains Animations';
     private const MAX_SAMPLE_BYTES = 800;
 
     public function __construct(
@@ -21,15 +22,17 @@ final readonly class IconifyClient
     /**
      * @param string[] $prefixes
      *
-     * @return list<array{prefix: string, name: string, total: int|null, samples: list<string>}>
+     * @return list<array{prefix: string, name: string, total: int|null, samples: list<string>, category: string|null, animated: bool}>
      */
     public function sets(array $prefixes): array
     {
-        return $this->cache->get('iconstype.sets.'.hash('xxh128', implode(',', $prefixes)), function () use ($prefixes) {
+        $sets = $this->cache->get('iconstype.sets.'.hash('xxh128', implode(',', $prefixes)), function () use ($prefixes) {
             $svgs = $this->fetchSvgs(array_merge(...array_map($this->sampleNames(...), $prefixes)));
 
             return array_map(fn (string $prefix) => $this->describeSet($prefix, $svgs), $prefixes);
         });
+
+        return array_map(fn (array $set) => $set + $this->classify($set['prefix']), $sets);
     }
 
     /**
@@ -46,7 +49,7 @@ final readonly class IconifyClient
     }
 
     /**
-     * @return array{total: int, next: int|null, icons: list<array{name: string, svg: string}>}
+     * @return array{total: int, next: int|null, icons: list<array{name: string, svg: string, animated: bool}>}
      */
     public function browse(string $prefix, int $offset, int $limit): array
     {
@@ -58,24 +61,24 @@ final readonly class IconifyClient
         return [
             'total' => \count($names),
             'next' => $next < \count($names) ? $next : null,
-            'icons' => $this->cache->get($key, fn () => $this->withSvgs($page)),
+            'icons' => $this->flagAnimated($this->cache->get($key, fn () => $this->withSvgs($page))),
         ];
     }
 
     /**
      * @param string[] $prefixes
      *
-     * @return list<array{name: string, svg: string}>
+     * @return list<array{name: string, svg: string, animated: bool}>
      */
     public function search(string $query, array $prefixes, int $limit): array
     {
         $key = 'iconstype.search.'.hash('xxh128', $query.'|'.implode(',', $prefixes).'|'.$limit);
 
-        return $this->cache->get($key, function () use ($query, $prefixes, $limit) {
+        return $this->flagAnimated($this->cache->get($key, function () use ($query, $prefixes, $limit) {
             $names = $this->request('/search', ['query' => $query, 'prefixes' => implode(',', $prefixes), 'limit' => $limit])->toArray()['icons'] ?? [];
 
             return $this->withSvgs($names);
-        });
+        }));
     }
 
     public function svg(string $icon): ?string
@@ -120,6 +123,29 @@ final readonly class IconifyClient
         $light = array_filter($svgs, static fn (string $svg) => \strlen($svg) <= self::MAX_SAMPLE_BYTES);
 
         return \array_slice(array_values($light), 0, self::SAMPLES_PER_SET);
+    }
+
+    /**
+     * @return array{category: string|null, animated: bool}
+     */
+    private function classify(string $prefix): array
+    {
+        $collection = $this->collections()[$prefix] ?? [];
+
+        return [
+            'category' => $collection['category'] ?? null,
+            'animated' => \in_array(self::ANIMATED_TAG, $collection['tags'] ?? [], true),
+        ];
+    }
+
+    /**
+     * @param list<array{name: string, svg: string}> $icons
+     *
+     * @return list<array{name: string, svg: string, animated: bool}>
+     */
+    private function flagAnimated(array $icons): array
+    {
+        return array_map(static fn (array $icon) => $icon + ['animated' => AnimatedSvg::isAnimated($icon['svg'])], $icons);
     }
 
     private function collections(): array

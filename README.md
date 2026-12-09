@@ -9,6 +9,13 @@
   that opens a filterable list of the allowed sets, with the name, the prefix,
   the number of icons and two sample icons of each set. Choosing a set runs the
   search again with the same words.
+- Animated icons have a small play triangle in the corner of their cell, and
+  "(animated)" in their accessible name. Hovering a cell, or reaching it with the
+  arrow keys, plays its animation again from the start. The footer of the card
+  has a replay button for the active icon when it is animated, and a click on
+  the preview next to the input plays the chosen icon again. Sets that Iconify
+  tags "Contains Animations", such as `line-md`, have an "Animated" badge in the
+  set picker.
 - Before the user types, the grid shows every icon of the selected set. More
   icons load as the user scrolls (see `display_all_icons`).
 - A click on an icon, or `Enter` on the active icon, writes `prefix:name` into the
@@ -83,8 +90,14 @@ every request, signed with `kernel.secret`. The server checks the signature and
 the sets of Iconify, so a changed URL cannot reach an excluded set. A request for
 a set that the field does not allow gets a `400` response.
 
-`/_icons-type/sets` returns `prefix`, `name`, `total` and `samples` (up to two
-small SVGs) for each allowed set. The bundle renders the samples once and caches
+Every icon in the `search` and `browse` responses, and the `svg` response, has an
+`animated` flag. The server sets it when the SVG contains `<animate>`,
+`<animateTransform>`, `<animateMotion>`, `<set>`, or `@keyframes` or `animation`
+inside a `<style>` (see `AnimatedSvg::isAnimated()`).
+
+`/_icons-type/sets` returns `prefix`, `name`, `total`, `samples` (up to two
+small SVGs), `category` and `animated` (the set has the Iconify tag "Contains
+Animations") for each allowed set. The bundle renders the samples once and caches
 the list.
 
 `/_icons-type/browse` takes `prefix` (empty for the first allowed set), `offset`
@@ -334,6 +347,7 @@ or on a parent element:
 | `--iconstype-icon-size`            | size of the icons                     |
 | `--iconstype-grid-height`          | maximum height of the grid            |
 | `--iconstype-set-list-height`      | maximum height of the list of sets    |
+| `--iconstype-animated-color`       | animated badges and the replay button |
 
 The set picker keeps the current set in a hidden `<select class="iconstype-set">`.
 Its value is the prefix, or an empty string for "All sets".
@@ -361,7 +375,12 @@ marks the active icon. The footer of the card shows the name of the active icon.
   `End` move in the list, `Enter` chooses the set and moves the focus back to the
   field, and `Escape` closes the list only, not the card or the dialog.
 - Typing a known prefix such as `tabler:` in the field selects that set in the picker.
-- `Tab` leaves the field. The icon button is not in the tab order, as the pattern
+- `Tab` leaves the field.
+
+With `prefers-reduced-motion: reduce`, animated icons stop on insert: the widget
+calls `pauseAnimations()` and sets `animation-play-state: paused` on CSS
+animations. They play only on hover, on the active state, with the replay button
+or with a click on the preview. The icon button is not in the tab order, as the pattern
   recommends; the set select is.
 
 ## Tests

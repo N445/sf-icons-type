@@ -52,7 +52,7 @@
             </div>
             <div class="iconstype-set-panel" hidden>
                 <input type="text" class="iconstype-set-filter" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="{{ set_list_id }}" aria-label="{{ 'Filter icon sets'|trans({}, 'IconsTypeBundle') }}" placeholder="{{ 'Filter icon sets'|trans({}, 'IconsTypeBundle') }}" autocomplete="off" spellcheck="false">
-                <div class="iconstype-set-list" id="{{ set_list_id }}" role="listbox" aria-label="{{ 'Icon sets'|trans({}, 'IconsTypeBundle') }}" data-count="{{ '%count% icons'|trans({}, 'IconsTypeBundle') }}"></div>
+                <div class="iconstype-set-list" id="{{ set_list_id }}" role="listbox" aria-label="{{ 'Icon sets'|trans({}, 'IconsTypeBundle') }}" data-count="{{ '%count% icons'|trans({}, 'IconsTypeBundle') }}" data-animated-badge="{{ 'Animated'|trans({}, 'IconsTypeBundle') }}"></div>
                 <p class="iconstype-set-empty" role="status" data-empty="{{ 'No set matches this filter.'|trans({}, 'IconsTypeBundle') }}"></p>
             </div>
             <p class="iconstype-status" role="status"
@@ -62,8 +62,13 @@
                 data-error="{{ 'The search failed. Check the connection and try again.'|trans({}, 'IconsTypeBundle') }}"
                 data-results="{{ 'Icons found: %count%'|trans({}, 'IconsTypeBundle') }}"
                 data-browse="{{ '%set%: %count% icons'|trans({}, 'IconsTypeBundle') }}"></p>
-            <div class="iconstype-grid" id="{{ listbox_id }}" role="listbox" aria-label="{{ 'Icons'|trans({}, 'IconsTypeBundle') }}"></div>
-            <p class="iconstype-footer" aria-hidden="true"></p>
+            <div class="iconstype-grid" id="{{ listbox_id }}" role="listbox" aria-label="{{ 'Icons'|trans({}, 'IconsTypeBundle') }}" data-animated-label="{{ 'animated'|trans({}, 'IconsTypeBundle') }}"></div>
+            <div class="iconstype-footer">
+                <span class="iconstype-footer-text" aria-hidden="true"></span>
+                <button type="button" class="iconstype-replay" aria-label="{{ 'Replay the animation'|trans({}, 'IconsTypeBundle') }}" title="{{ 'Replay the animation'|trans({}, 'IconsTypeBundle') }}" hidden>
+                    <svg viewBox="0 0 16 16" width="1em" height="1em" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v2.8h-2.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </button>
+            </div>
         </div>
     </div>
 {%- endblock %}

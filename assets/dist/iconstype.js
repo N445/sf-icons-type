@@ -58,6 +58,34 @@ export function filterSets(sets, query) {
     return sets.filter((set) => words.every((word) => foldText(`${set.name} ${set.prefix}`).includes(word)));
 }
 
+export function iconLabel(name, animated, animatedLabel) {
+    return animated ? `${name} (${animatedLabel})` : name;
+}
+
+export function pauseSvg(svg) {
+    svg.setAttribute('data-iconstype-paused', '');
+    svg.pauseAnimations?.();
+}
+
+export function replaySvg(svg) {
+    const fresh = svg.cloneNode(true);
+    fresh.removeAttribute('data-iconstype-paused');
+    svg.replaceWith(fresh);
+    fresh.setCurrentTime?.(0);
+    fresh.unpauseAnimations?.();
+    return fresh;
+}
+
+function prefersReducedMotion() {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function pauseAnimatedWithin(container) {
+    if (prefersReducedMotion()) {
+        container.querySelectorAll('[data-animated] > svg').forEach(pauseSvg);
+    }
+}
+
 export function isExternalChange(event, notifying) {
     return !event.isTrusted && !notifying;
 }
@@ -193,6 +221,9 @@ class SetPicker {
         option.setAttribute('aria-selected', 'false');
         option.toggleAttribute('aria-current', choice.prefix === this.select.value);
         option.append(this.part('name', choice.name), this.part('prefix', choice.prefix), this.part('count', this.countText(choice.total)), this.samplesPart(choice.samples));
+        if (choice.animated) {
+            option.append(this.part('badge', this.list.dataset.animatedBadge));
+        }
         return option;
     }
 
@@ -310,7 +341,8 @@ class IconSearch {
         this.setPicker = new SetPicker(element, this.setSelect, { chosen: () => this.input.focus(), resized: () => this.placeCard() });
         this.status = element.querySelector('.iconstype-status');
         this.grid = element.querySelector('.iconstype-grid');
-        this.footer = element.querySelector('.iconstype-footer');
+        this.footer = element.querySelector('.iconstype-footer-text');
+        this.replayButton = element.querySelector('.iconstype-replay');
         this.committed = this.input.value.trim();
         this.notifying = false;
         this.activeIndex = -1;
@@ -335,6 +367,7 @@ class IconSearch {
             [this.clearButton, 'click', () => this.clear()],
             [this.setSelect, 'change', () => this.search()],
             [this.grid, 'click', (event) => this.onGridClick(event)],
+            [this.replayButton, 'click', () => this.replayActive()],
             [this.grid, 'mouseover', (event) => this.onGridHover(event)],
             [this.element, 'keydown', (event) => this.onEscape(event)],
             [this.element, 'focusout', (event) => this.onFocusOut(event)],
@@ -391,6 +424,7 @@ class IconSearch {
 
     toggle() {
         this.input.focus();
+        this.replayPreview();
         if (this.isOpen()) {
             this.dismiss();
             return;
@@ -535,7 +569,7 @@ class IconSearch {
         event.preventDefault();
         const active = this.optionElements()[this.activeIndex];
         if (active && !this.isSearching()) {
-            this.choose(active.dataset.icon, active.innerHTML);
+            this.chooseOption(active);
             return;
         }
         if (isCommittable(this.input.value.trim())) {
@@ -678,7 +712,9 @@ class IconSearch {
 
     appendOptions(icons) {
         const start = this.optionElements().length;
-        this.moreRow.before(...icons.map((icon, index) => this.optionElement(icon, start + index)));
+        const options = icons.map((icon, index) => this.optionElement(icon, start + index));
+        this.moreRow.before(...options);
+        options.forEach(pauseAnimatedWithin);
     }
 
     showStatus(state, details = {}) {
@@ -692,6 +728,7 @@ class IconSearch {
         this.browsing = page && { prefix: page.prefix, next: page.next };
         this.activeIndex = -1;
         this.grid.replaceChildren(...icons.map((icon, index) => this.optionElement(icon, index)));
+        pauseAnimatedWithin(this.grid);
         this.grid.scrollTop = 0;
         this.showStatus(state, details);
         this.setActive(-1);
@@ -705,9 +742,10 @@ class IconSearch {
         option.dataset.icon = icon.name;
         option.title = icon.name;
         option.setAttribute('role', 'option');
-        option.setAttribute('aria-label', icon.name);
+        option.setAttribute('aria-label', iconLabel(icon.name, icon.animated, this.grid.dataset.animatedLabel));
         option.setAttribute('aria-selected', 'false');
         option.toggleAttribute('aria-current', icon.name === this.committed);
+        option.toggleAttribute('data-animated', Boolean(icon.animated));
         option.innerHTML = icon.svg;
         return option;
     }
@@ -718,10 +756,15 @@ class IconSearch {
 
     setActive(index) {
         const options = this.optionElements();
+        const changed = index !== this.activeIndex;
         options[this.activeIndex]?.setAttribute('aria-selected', 'false');
         this.activeIndex = index;
         const active = options[index];
         this.footer.textContent = active ? active.dataset.icon : this.status.textContent;
+        this.replayButton.hidden = !active?.hasAttribute('data-animated');
+        if (changed) {
+            this.replayActive();
+        }
         if (!active) {
             this.input.removeAttribute('aria-activedescendant');
             return;
@@ -734,8 +777,26 @@ class IconSearch {
     onGridClick(event) {
         const option = event.target.closest('.iconstype-option');
         if (option) {
-            this.choose(option.dataset.icon, option.innerHTML);
+            this.chooseOption(option);
         }
+    }
+
+    replayActive() {
+        const active = this.optionElements()[this.activeIndex];
+        if (active?.hasAttribute('data-animated')) {
+            replaySvg(active.querySelector('svg'));
+        }
+    }
+
+    replayPreview() {
+        const svg = this.preview.querySelector('svg');
+        if (svg && this.element.classList.contains('iconstype--animated-preview')) {
+            replaySvg(svg);
+        }
+    }
+
+    chooseOption(option) {
+        this.choose(option.dataset.icon, option.innerHTML, option.hasAttribute('data-animated'));
     }
 
     onGridHover(event) {
@@ -745,12 +806,12 @@ class IconSearch {
         }
     }
 
-    choose(name, svg) {
+    choose(name, svg, animated) {
         this.input.value = name;
         this.committed = name;
         this.previewController?.abort();
         this.debouncedPreview.cancel();
-        this.showPreview(svg);
+        this.showPreview(svg, animated);
         this.refreshClearButton();
         this.close();
         this.notifyChange();
@@ -798,7 +859,8 @@ class IconSearch {
         this.previewController = new AbortController();
         try {
             const response = await fetch(urlWith(this.config.svgUrl, { icon }), { signal: this.previewController.signal });
-            this.showPreview(response.ok ? (await response.json()).svg : '');
+            const data = response.ok ? await response.json() : {};
+            this.showPreview(data.svg, data.animated);
         } catch (error) {
             if (error.name !== 'AbortError') {
                 this.showPreview('');
@@ -806,8 +868,17 @@ class IconSearch {
         }
     }
 
-    showPreview(svg) {
+    pausePreviewIfReduced() {
+        const svg = this.preview.querySelector('svg');
+        if (svg && this.element.classList.contains('iconstype--animated-preview') && prefersReducedMotion()) {
+            pauseSvg(svg);
+        }
+    }
+
+    showPreview(svg, animated = false) {
         this.preview.innerHTML = svg || '';
+        this.element.classList.toggle('iconstype--animated-preview', Boolean(svg && animated));
+        this.pausePreviewIfReduced();
         this.element.classList.toggle('iconstype--has-preview', Boolean(svg));
     }
 

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cardPosition, filterSets, isCommittable, isExternalChange, nextActiveIndex, parseQuery } from '../../assets/dist/iconstype.js';
+import { cardPosition, filterSets, iconLabel, isCommittable, isExternalChange, nextActiveIndex, parseQuery, pauseSvg, replaySvg } from '../../assets/dist/iconstype.js';
 
 const viewport = { width: 800, height: 600 };
 const card = { width: 300, height: 200 };
@@ -67,4 +67,49 @@ test('filterSets matches the name and the prefix, ignoring case and accents', ()
     assert.deepEqual(prefixes('emoji one'), ['emojione']);
     assert.deepEqual(prefixes('design icons'), ['mdi']);
     assert.deepEqual(prefixes('nothing'), []);
+});
+
+test('iconLabel marks animated icons in the accessible name', () => {
+    assert.equal(iconLabel('line-md:loading-loop', true, 'animée'), 'line-md:loading-loop (animée)');
+    assert.equal(iconLabel('lucide:house', false, 'animée'), 'lucide:house');
+});
+
+function fakeSvg(log) {
+    const attributes = new Set();
+    return {
+        attributes,
+        setAttribute: (name) => attributes.add(name),
+        removeAttribute: (name) => attributes.delete(name),
+        pauseAnimations: () => log.push('pause'),
+        unpauseAnimations: () => log.push('unpause'),
+        setCurrentTime: (time) => log.push(`time ${time}`),
+        cloneNode: () => {
+            const clone = fakeSvg(log);
+            attributes.forEach((name) => clone.attributes.add(name));
+            return clone;
+        },
+        replaceWith: () => log.push('replace'),
+    };
+}
+
+test('pauseSvg pauses SMIL and marks the SVG for CSS animations', () => {
+    const log = [];
+    const svg = fakeSvg(log);
+
+    pauseSvg(svg);
+
+    assert.deepEqual(log, ['pause']);
+    assert.ok(svg.attributes.has('data-iconstype-paused'));
+});
+
+test('replaySvg inserts a fresh copy and plays it from the start', () => {
+    const log = [];
+    const svg = fakeSvg(log);
+    pauseSvg(svg);
+
+    const fresh = replaySvg(svg);
+
+    assert.notEqual(fresh, svg);
+    assert.equal(fresh.attributes.has('data-iconstype-paused'), false);
+    assert.deepEqual(log, ['pause', 'replace', 'time 0', 'unpause']);
 });

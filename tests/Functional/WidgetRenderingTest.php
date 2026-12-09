@@ -84,7 +84,10 @@ final class WidgetRenderingTest extends TestCase
         self::assertStringContainsString('<div class="iconstype-card" id="icon_iconstype_card" popover="manual"', $html);
         self::assertStringContainsString('class="iconstype-trigger" tabindex="-1"', $html);
         self::assertStringContainsString('data-results="Icons found: %count%"', $html);
-        self::assertStringContainsString('<p class="iconstype-footer" aria-hidden="true"></p>', $html);
+        self::assertStringContainsString('<span class="iconstype-footer-text" aria-hidden="true"></span>', $html);
+        self::assertStringContainsString('<button type="button" class="iconstype-replay" aria-label="Replay the animation"', $html);
+        self::assertStringContainsString('data-animated-label="animated"', $html);
+        self::assertStringContainsString('data-animated-badge="Animated"', $html);
     }
 
     private function renderWidget(TestKernel $kernel): string

@@ -2,6 +2,7 @@
 
 namespace N445\IconsTypeBundle\Controller;
 
+use N445\IconsTypeBundle\Iconify\AnimatedSvg;
 use N445\IconsTypeBundle\Iconify\FontScopeSigner;
 use N445\IconsTypeBundle\Iconify\IconifyClient;
 use N445\IconsTypeBundle\Validator\ValidIcon;
@@ -73,7 +74,7 @@ final readonly class IconsController
             return new JsonResponse(['svg' => null], 404);
         }
 
-        return $this->cached(['svg' => $svg]);
+        return $this->cached(['svg' => $svg, 'animated' => AnimatedSvg::isAnimated($svg)]);
     }
 
     /**

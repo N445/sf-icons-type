@@ -28,6 +28,7 @@ final class IconsControllerTest extends TestCase
         self::assertStringContainsString('viewBox="0 0 32 32"', $icons[1]['svg']);
         self::assertStringContainsString('<path d="M2 2"/>', $icons[2]['svg'], 'An alias renders the icon of its parent.');
         self::assertStringContainsString('prefixes=lucide%2Ctabler', $this->searchUrl());
+        self::assertSame([false, true, true], array_column($icons, 'animated'));
     }
 
     public function testSearchIsCached(): void
@@ -82,6 +83,8 @@ final class IconsControllerTest extends TestCase
         self::assertSame(['lucide', 'tabler'], array_column($sets, 'prefix'));
         self::assertSame(['Lucide', 'Tabler Icons'], array_column($sets, 'name'));
         self::assertSame([2181, null], array_column($sets, 'total'));
+        self::assertSame([null, 'Material'], array_column($sets, 'category'));
+        self::assertSame([false, true], array_column($sets, 'animated'));
         self::assertCount(2, $sets[0]['samples']);
         self::assertStringContainsString('<path d="M1 1"/>', $sets[0]['samples'][0]);
         self::assertSame([], $sets[1]['samples']);
@@ -108,6 +111,7 @@ final class IconsControllerTest extends TestCase
         self::assertSame(4, $page['total']);
         self::assertSame(3, $page['next']);
         self::assertSame(['lucide:star', 'lucide:sun'], array_column($page['icons'], 'name'));
+        self::assertSame([false, false], array_column($page['icons'], 'animated'));
         self::assertStringContainsString('icons=star%2Csun', end($this->requestedUrls));
     }
 
@@ -146,6 +150,8 @@ final class IconsControllerTest extends TestCase
         $data = $this->json($this->controller()->svg('lucide:house'));
 
         self::assertStringContainsString('<path d="M1 1"/>', $data['svg']);
+        self::assertFalse($data['animated']);
+        self::assertTrue($this->json($this->controller()->svg('tabler:home'))['animated']);
     }
 
     public function testSvgReturns404ForAnInvalidOrUnknownIcon(): void
@@ -192,7 +198,7 @@ final class IconsControllerTest extends TestCase
             '/search' => new JsonMockResponse(['icons' => ['lucide:house', 'mdi:house', 'tabler:home', 'tabler:house', 'tabler:missing']]),
             '/collections' => new JsonMockResponse([
                 'lucide' => ['name' => 'Lucide', 'total' => 2181, 'samples' => ['house', 'star']],
-                'tabler' => ['name' => 'Tabler Icons'],
+                'tabler' => ['name' => 'Tabler Icons', 'category' => 'Material', 'tags' => ['Uses Stroke', 'Contains Animations']],
                 'mdi' => ['name' => 'Material Design Icons'],
             ]),
             '/collection' => new JsonMockResponse('tabler' === $query['prefix']
@@ -202,7 +208,7 @@ final class IconsControllerTest extends TestCase
             '/mdi.json' => new JsonMockResponse(['prefix' => 'mdi', 'icons' => ['house' => ['body' => '<path d="M3 3"/>']]]),
             '/tabler.json' => new JsonMockResponse([
                 'prefix' => 'tabler',
-                'icons' => ['home' => ['body' => '<path d="M2 2"/>', 'width' => 32, 'height' => 32]],
+                'icons' => ['home' => ['body' => '<path d="M2 2"/><animate attributeName="opacity"/>', 'width' => 32, 'height' => 32]],
                 'aliases' => ['house' => ['parent' => 'home']],
                 'not_found' => ['missing'],
             ]),
