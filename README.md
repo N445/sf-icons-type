@@ -3,11 +3,20 @@
 `IconSearchType` is a Symfony form type to pick an icon from the
 [Iconify](https://iconify.design/) sets that [Symfony UX Icons](https://symfony.com/bundles/ux-icons/current/index.html) renders.
 
-- The field is a text input with a preview of the icon on the right.
-- A click on the field opens a card under it, with a search field, a select to
-  choose the icon set and a grid of icons.
-- A click on an icon writes `prefix:name` into the input and closes the card.
-- The input stays editable, so a user can also type a name such as `lucide:house`.
+- The field is a text input with a preview of the icon on the right. It is a
+  combobox: typing in it opens a card under the field and searches as you type.
+- The card holds a select to choose the icon set, and a grid of icons. Changing
+  the set runs the search again with the same words.
+- A click on an icon, or `Enter` on the active icon, writes `prefix:name` into the
+  input, shows the preview and closes the card.
+- A user can also type a full name such as `lucide:house`. The field keeps it when
+  the user leaves the field.
+- When the user leaves the field with a search term that is not a full
+  `prefix:name`, the field gets back its last value. The field never stores a
+  search term.
+- When the field already has a value, the card opens on the set of that value
+  and shows similar icons. The current icon has a check mark. The text is
+  selected, so typing replaces it.
 
 The stored value is a plain string, so `{{ ux_icon(entity.icon) }}` renders it.
 
@@ -20,6 +29,14 @@ and cache the results in `cache.app`.
 - Symfony 7.3 or later (8.x included)
 - AssetMapper, or another way to load an ES module and a CSS file
 - StimulusBundle for the default mode (see [Loading modes](#loading-modes))
+- A browser with the [Popover API](https://developer.mozilla.org/docs/Web/API/Popover_API)
+  (Chrome 114, Firefox 125, Safari 17 or later)
+
+The card opens in the top layer with the Popover API. A parent with `overflow`,
+a `<dialog>` opened with `showModal()` or a `z-index` stacking context does not
+clip or hide it. Where CSS anchor positioning exists, CSS keeps the card under the
+field and flips it above the field when there is no room below. In other browsers,
+the script computes the position and updates it on scroll and resize.
 
 ## Installation
 
@@ -204,9 +221,6 @@ the default mode, or call `startIconSearch()` in classic mode.
 `material-symbols`, `ph` (Phosphor), `mdi`, `bi` (Bootstrap Icons) and `fa6-solid`.
 The full list of prefixes is on [icon-sets.iconify.design](https://icon-sets.iconify.design/).
 
-When the field already has a value, the card opens on the set and the name of
-that value.
-
 All other options of `TextType` work, such as `required`, `disabled` or `attr`.
 
 ## Validation
@@ -252,15 +266,38 @@ or on a parent element:
 | `--iconstype-card-width`           | maximum width of the card             |
 | `--iconstype-cell-size`            | size of a cell in the grid            |
 | `--iconstype-icon-size`            | size of the icons                     |
-| `--iconstype-z-index`              | `z-index` of the card                 |
+| `--iconstype-grid-height`          | maximum height of the grid            |
+
+`--iconstype-z-index` is still defined but has no effect: the card is in the top
+layer, above every `z-index`.
 
 ## Keyboard
 
-- `Enter` or `Space` on the icon button opens the card and moves the focus to the search field.
-- `Arrow down` in the search field moves the focus to the first icon.
-- The arrow keys, `Home` and `End` move between icons. `Arrow up` on the first row goes back to the search field.
-- `Enter` on an icon chooses it.
-- `Escape` closes the card and moves the focus back to the icon button.
+The field follows the [WAI-ARIA combobox pattern](https://www.w3.org/WAI/ARIA/apg/patterns/combobox/).
+The focus stays in the field. The grid is a `listbox`, and `aria-activedescendant`
+marks the active icon. The footer of the card shows the name of the active icon.
+
+- Typing opens the card and searches. `Arrow down` or `Alt` + `Arrow down` opens the card.
+- `Arrow down` moves to the first icon, then one row down. `Arrow up` moves one row up,
+  and goes back to the text from the first row.
+- `Arrow left`, `Arrow right`, `Home` and `End` move between icons once an icon is active.
+- `Enter` chooses the active icon. With no active icon, `Enter` keeps a typed
+  `prefix:name` and closes the card, or activates the first icon. `Enter` never
+  submits the form while the card is open.
+- `Escape` closes the card and restores the last value. Inside a `<dialog>`, this
+  `Escape` does not close the dialog.
+- `Tab` leaves the field. The icon button is not in the tab order, as the pattern
+  recommends; the set select is.
+
+## Tests
+
+```bash
+vendor/bin/phpunit
+node --test tests/js/iconstype.test.mjs
+```
+
+The JavaScript test uses only Node.js (18 or later) and checks the search parsing,
+the keyboard moves and the position of the card.
 
 ## Translations
 

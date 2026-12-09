@@ -1,5 +1,6 @@
 {% block icon_search_widget -%}
     {%- set card_id = id ~ '_iconstype_card' -%}
+    {%- set listbox_id = id ~ '_iconstype_listbox' -%}
     {%- set config = {
         'sets-url': path('iconstype_sets'),
         'search-url': path('iconstype_search'),
@@ -7,7 +8,15 @@
         'icon-sets': icon_sets|join(','),
         'default-icon-set': default_icon_set ?? '',
     } -%}
-    {%- set attr = attr|merge({class: (attr.class|default('') ~ ' iconstype-input')|trim, autocomplete: 'off', spellcheck: 'false'}) -%}
+    {%- set attr = attr|merge({
+        class: (attr.class|default('') ~ ' iconstype-input')|trim,
+        autocomplete: 'off',
+        spellcheck: 'false',
+        role: 'combobox',
+        'aria-autocomplete': 'list',
+        'aria-expanded': 'false',
+        'aria-controls': listbox_id,
+    }) -%}
     <div class="iconstype"
         {%- if iconstype_stimulus %} data-controller="n445--sf-icons-type--icon-search"
             {%- for key, value in config %} data-n445--sf-icons-type--icon-search-{{ key }}-value="{{ value }}"{% endfor %}
@@ -19,27 +28,29 @@
             <button type="button" class="iconstype-clear" aria-label="{{ 'Clear the icon'|trans({}, 'IconsTypeBundle') }}" hidden>
                 <svg viewBox="0 0 16 16" width="1em" height="1em" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
             </button>
-            <button type="button" class="iconstype-trigger" aria-haspopup="true" aria-expanded="false" aria-controls="{{ card_id }}" aria-label="{{ 'Choose an icon'|trans({}, 'IconsTypeBundle') }}">
+            <button type="button" class="iconstype-trigger" tabindex="-1" aria-haspopup="listbox" aria-expanded="false" aria-controls="{{ card_id }}" aria-label="{{ 'Choose an icon'|trans({}, 'IconsTypeBundle') }}">
                 <span class="iconstype-preview" aria-hidden="true"></span>
                 <svg class="iconstype-chevron" viewBox="0 0 16 16" width="1em" height="1em" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
         </div>
-        <div class="iconstype-card" id="{{ card_id }}" role="group" aria-label="{{ 'Icon picker'|trans({}, 'IconsTypeBundle') }}" hidden>
-            <div class="iconstype-filters">
-                <input type="search" class="iconstype-search" autocomplete="off" spellcheck="false" placeholder="{{ 'Search icons'|trans({}, 'IconsTypeBundle') }}" aria-label="{{ 'Search icons'|trans({}, 'IconsTypeBundle') }}">
-                <select class="iconstype-set" aria-label="{{ 'Icon set'|trans({}, 'IconsTypeBundle') }}">
+        <div class="iconstype-card" id="{{ card_id }}" popover="manual" role="group" aria-label="{{ 'Icon picker'|trans({}, 'IconsTypeBundle') }}">
+            <label class="iconstype-filters">
+                <span class="iconstype-set-label">{{ 'Icon set'|trans({}, 'IconsTypeBundle') }}</span>
+                <select class="iconstype-set">
                     <option value="">{{ 'All sets'|trans({}, 'IconsTypeBundle') }}</option>
                     {%- for prefix in icon_sets %}
                         <option value="{{ prefix }}"{% if prefix == default_icon_set %} selected{% endif %}>{{ prefix }}</option>
                     {%- endfor %}
                 </select>
-            </div>
+            </label>
             <p class="iconstype-status" role="status"
                 data-hint="{{ 'Type a word to search, for example "house".'|trans({}, 'IconsTypeBundle') }}"
                 data-loading="{{ 'Loading icons…'|trans({}, 'IconsTypeBundle') }}"
                 data-empty="{{ 'No icon matches this search. Try another word or another set.'|trans({}, 'IconsTypeBundle') }}"
-                data-error="{{ 'The search failed. Check the connection and try again.'|trans({}, 'IconsTypeBundle') }}"></p>
-            <div class="iconstype-grid" role="group" aria-label="{{ 'Icons'|trans({}, 'IconsTypeBundle') }}"></div>
+                data-error="{{ 'The search failed. Check the connection and try again.'|trans({}, 'IconsTypeBundle') }}"
+                data-results="{{ 'Icons found: %count%'|trans({}, 'IconsTypeBundle') }}"></p>
+            <div class="iconstype-grid" id="{{ listbox_id }}" role="listbox" aria-label="{{ 'Icons'|trans({}, 'IconsTypeBundle') }}"></div>
+            <p class="iconstype-footer" aria-hidden="true"></p>
         </div>
     </div>
 {%- endblock %}

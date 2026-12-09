@@ -1,6 +1,9 @@
 const ICON_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*:[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const SEARCH_DELAY = 250;
+const CARD_GAP = 4;
+const SUPPORTS_ANCHOR = typeof CSS !== 'undefined' && CSS.supports('position-anchor', '--iconstype');
 const connected = new WeakMap();
+let instanceCount = 0;
 
 function readDatasetOptions(element) {
     return {
@@ -28,122 +31,300 @@ function debounce(callback, delay) {
     return debounced;
 }
 
+function clamp(value, minimum, maximum) {
+    return Math.max(minimum, Math.min(value, maximum));
+}
+
+function searchWords(text) {
+    return text.replaceAll('-', ' ').trim();
+}
+
+export function parseQuery(value, prefixes) {
+    const [first, ...rest] = value.trim().split(':');
+    if (!rest.length) {
+        return { prefix: null, query: searchWords(first) };
+    }
+    return { prefix: prefixes.includes(first) ? first : null, query: searchWords(rest.join(' ')) };
+}
+
+export function isCommittable(value) {
+    return value === '' || ICON_PATTERN.test(value);
+}
+
+export function nextActiveIndex(key, current, count, columns) {
+    const targets = {
+        ArrowDown: current === -1 ? 0 : current + columns,
+        ArrowUp: current - columns,
+        ArrowRight: current + 1,
+        ArrowLeft: current - 1,
+        Home: 0,
+        End: count - 1,
+    };
+    const movesFromText = key === 'ArrowDown';
+    if (!(key in targets) || count === 0 || (current === -1 && !movesFromText)) {
+        return null;
+    }
+    const target = targets[key];
+    if (target < 0) {
+        return -1;
+    }
+    return target < count ? target : current;
+}
+
+export function cardPosition(anchor, card, viewport) {
+    const below = anchor.bottom + CARD_GAP;
+    const above = anchor.top - CARD_GAP - card.height;
+    const fitsBelow = below + card.height <= viewport.height - CARD_GAP;
+    const moreRoomBelow = viewport.height - anchor.bottom >= anchor.top;
+    const top = fitsBelow || moreRoomBelow ? below : above;
+    return {
+        top: clamp(top, CARD_GAP, viewport.height - card.height - CARD_GAP),
+        left: clamp(anchor.left, CARD_GAP, viewport.width - card.width - CARD_GAP),
+    };
+}
+
 class IconSearch {
-    constructor(element, options) {
+    constructor(element, config) {
         this.element = element;
-        this.options = options;
-        this.prefixes = (options.iconSets || '').split(',').filter(Boolean);
+        this.config = config;
+        this.prefixes = (config.iconSets || '').split(',').filter(Boolean);
+        this.group = element.querySelector('.iconstype-group');
         this.input = element.querySelector('.iconstype-input');
         this.clearButton = element.querySelector('.iconstype-clear');
         this.trigger = element.querySelector('.iconstype-trigger');
         this.preview = element.querySelector('.iconstype-preview');
         this.card = element.querySelector('.iconstype-card');
-        this.searchInput = element.querySelector('.iconstype-search');
         this.setSelect = element.querySelector('.iconstype-set');
         this.status = element.querySelector('.iconstype-status');
         this.grid = element.querySelector('.iconstype-grid');
+        this.footer = element.querySelector('.iconstype-footer');
+        this.committed = this.input.value.trim();
+        this.activeIndex = -1;
         this.setsLoaded = false;
         this.searchController = null;
         this.previewController = null;
         this.debouncedSearch = debounce(() => this.search(), SEARCH_DELAY);
-        this.debouncedPreview = debounce(() => this.refreshPreview(), SEARCH_DELAY);
-        this.onOutsidePointer = (event) => this.closeIfOutside(event);
+        this.debouncedPreview = debounce(() => this.refreshPreview(this.input.value.trim()), SEARCH_DELAY);
+        this.onViewportChange = () => this.placeCard();
         this.listeners = [
-            [this.trigger, 'click', () => this.toggle(true)],
-            [this.input, 'click', () => this.open(false)],
-            [this.input, 'input', () => this.onInputTyped()],
+            [this.input, 'click', () => this.openFromValue()],
+            [this.input, 'input', (event) => this.onInputTyped(event)],
+            [this.input, 'keydown', (event) => this.onInputKeydown(event)],
+            [this.group, 'mousedown', (event) => this.keepFocusOnInput(event)],
+            [this.card, 'mousedown', (event) => this.keepFocusOnInput(event)],
+            [this.trigger, 'click', () => this.toggle()],
             [this.clearButton, 'click', () => this.clear()],
-            [this.searchInput, 'input', () => this.debouncedSearch()],
-            [this.searchInput, 'keydown', (event) => this.onSearchKeydown(event)],
             [this.setSelect, 'change', () => this.search()],
             [this.grid, 'click', (event) => this.onGridClick(event)],
-            [this.grid, 'keydown', (event) => this.onGridKeydown(event)],
+            [this.grid, 'mouseover', (event) => this.onGridHover(event)],
             [this.element, 'keydown', (event) => this.onEscape(event)],
-            [this.element, 'focusout', (event) => this.closeIfFocusLeaves(event)],
+            [this.element, 'focusout', (event) => this.onFocusOut(event)],
         ];
     }
 
     connect() {
         this.listeners.forEach(([target, type, listener]) => target.addEventListener(type, listener));
-        this.trigger.disabled = this.input.disabled || this.input.readOnly;
+        this.trigger.disabled = this.isLocked();
+        this.anchorCard();
         this.refreshClearButton();
-        this.refreshPreview();
+        this.refreshPreview(this.committed);
     }
 
     disconnect() {
-        this.close(false);
+        this.close();
         this.listeners.forEach(([target, type, listener]) => target.removeEventListener(type, listener));
         this.debouncedSearch.cancel();
         this.debouncedPreview.cancel();
     }
 
+    anchorCard() {
+        instanceCount += 1;
+        const anchorName = `--iconstype-anchor-${instanceCount}`;
+        this.group.style.setProperty('anchor-name', anchorName);
+        this.card.style.setProperty('position-anchor', anchorName);
+    }
+
     isOpen() {
-        return !this.card.hidden;
+        return this.card.matches(':popover-open');
     }
 
-    toggle(focusSearch) {
-        if (this.isOpen()) {
-            this.close(false);
-            return;
-        }
-        this.open(focusSearch);
+    isLocked() {
+        return this.input.disabled || this.input.readOnly;
     }
 
-    open(focusSearch) {
-        if (focusSearch) {
-            requestAnimationFrame(() => this.searchInput.focus());
+    isSearching() {
+        return this.grid.hasAttribute('aria-busy');
+    }
+
+    hasPendingEdit() {
+        return this.input.value.trim() !== this.committed;
+    }
+
+    keepFocusOnInput(event) {
+        if (!event.target.closest('input, select')) {
+            event.preventDefault();
         }
+    }
+
+    toggle() {
+        this.input.focus();
         if (this.isOpen()) {
+            this.dismiss();
             return;
         }
-        this.card.hidden = false;
-        this.trigger.setAttribute('aria-expanded', 'true');
-        document.addEventListener('pointerdown', this.onOutsidePointer);
-        this.loadSetNames();
-        this.prefillFromValue();
+        this.openFromValue();
+    }
+
+    openFromValue() {
+        if (this.isOpen() || this.isLocked()) {
+            return;
+        }
+        this.open();
+        this.input.select();
+        this.syncSetWithValue();
         this.search();
     }
 
-    close(focusTrigger) {
+    open() {
+        if (this.isOpen() || this.isLocked()) {
+            return;
+        }
+        this.card.showPopover();
+        this.setExpanded(true);
+        window.addEventListener('scroll', this.onViewportChange, { capture: true, passive: true });
+        window.addEventListener('resize', this.onViewportChange);
+        this.loadSetNames();
+        this.placeCard();
+    }
+
+    close() {
         if (!this.isOpen()) {
             return;
         }
-        this.card.hidden = true;
-        this.trigger.setAttribute('aria-expanded', 'false');
-        document.removeEventListener('pointerdown', this.onOutsidePointer);
+        this.card.hidePopover();
+        this.setExpanded(false);
+        window.removeEventListener('scroll', this.onViewportChange, { capture: true });
+        window.removeEventListener('resize', this.onViewportChange);
         this.debouncedSearch.cancel();
         this.searchController?.abort();
-        if (focusTrigger) {
-            this.trigger.focus();
-        }
+        this.setActive(-1);
     }
 
-    closeIfOutside(event) {
-        if (!this.element.contains(event.target)) {
-            this.close(false);
-        }
+    dismiss() {
+        this.close();
+        this.settle();
     }
 
-    closeIfFocusLeaves(event) {
-        if (event.relatedTarget && !this.element.contains(event.relatedTarget)) {
-            this.close(false);
+    settle() {
+        if (isCommittable(this.input.value.trim())) {
+            this.committed = this.input.value.trim();
+            return;
+        }
+        this.restore();
+    }
+
+    restore() {
+        if (!this.hasPendingEdit()) {
+            return;
+        }
+        this.input.value = this.committed;
+        this.refreshClearButton();
+        this.refreshPreview(this.committed);
+        this.notifyChange();
+    }
+
+    setExpanded(expanded) {
+        [this.input, this.trigger].forEach((element) => element.setAttribute('aria-expanded', String(expanded)));
+    }
+
+    placeCard() {
+        if (SUPPORTS_ANCHOR || !this.isOpen()) {
+            return;
+        }
+        const viewport = { width: document.documentElement.clientWidth, height: document.documentElement.clientHeight };
+        const position = cardPosition(this.group.getBoundingClientRect(), this.card.getBoundingClientRect(), viewport);
+        this.card.style.top = `${position.top}px`;
+        this.card.style.left = `${position.left}px`;
+    }
+
+    onFocusOut(event) {
+        if (!this.element.contains(event.relatedTarget)) {
+            this.dismiss();
         }
     }
 
     onEscape(event) {
-        if (event.key !== 'Escape' || !this.isOpen()) {
+        if (event.key !== 'Escape' || !(this.isOpen() || this.hasPendingEdit())) {
             return;
         }
         event.preventDefault();
         event.stopPropagation();
-        this.close(true);
+        this.close();
+        this.restore();
+        this.input.focus();
     }
 
-    prefillFromValue() {
-        const [prefix, name] = this.input.value.trim().split(':');
-        const knownPrefix = name && this.prefixes.includes(prefix);
-        this.setSelect.value = knownPrefix ? prefix : (this.options.defaultIconSet || '');
-        this.searchInput.value = knownPrefix ? name.replaceAll('-', ' ') : this.searchInput.value;
+    onInputTyped(event) {
+        if (!event.isTrusted) {
+            return;
+        }
+        this.refreshClearButton();
+        this.open();
+        this.setActive(-1);
+        this.grid.setAttribute('aria-busy', 'true');
+        this.syncSetWithValue();
+        this.debouncedSearch();
+        if (ICON_PATTERN.test(this.input.value.trim())) {
+            this.debouncedPreview();
+        }
+    }
+
+    onInputKeydown(event) {
+        if (event.key === 'Enter') {
+            this.onEnter(event);
+            return;
+        }
+        if (event.key === 'ArrowDown' && (event.altKey || !this.isOpen())) {
+            event.preventDefault();
+            this.openFromValue();
+            return;
+        }
+        this.moveActive(event);
+    }
+
+    moveActive(event) {
+        const target = nextActiveIndex(event.key, this.activeIndex, this.optionElements().length, this.columnCount());
+        if (!this.isOpen() || this.isSearching() || target === null) {
+            return;
+        }
+        event.preventDefault();
+        this.setActive(target);
+    }
+
+    onEnter(event) {
+        if (!this.isOpen()) {
+            return;
+        }
+        event.preventDefault();
+        const active = this.optionElements()[this.activeIndex];
+        if (active && !this.isSearching()) {
+            this.choose(active.dataset.icon, active.innerHTML);
+            return;
+        }
+        if (isCommittable(this.input.value.trim())) {
+            this.dismiss();
+            return;
+        }
+        if (!this.isSearching()) {
+            this.setActive(0);
+        }
+    }
+
+    syncSetWithValue() {
+        const { prefix } = parseQuery(this.input.value, this.prefixes);
+        if (prefix) {
+            this.setSelect.value = prefix;
+        }
     }
 
     async loadSetNames() {
@@ -151,7 +332,7 @@ class IconSearch {
             return;
         }
         this.setsLoaded = true;
-        const response = await fetch(urlWith(this.options.setsUrl, { prefixes: this.prefixes.join(',') })).catch(() => null);
+        const response = await fetch(urlWith(this.config.setsUrl, { prefixes: this.prefixes.join(',') })).catch(() => null);
         if (!response?.ok) {
             this.setsLoaded = false;
             return;
@@ -174,7 +355,7 @@ class IconSearch {
     async search() {
         this.debouncedSearch.cancel();
         this.searchController?.abort();
-        const query = this.searchInput.value.trim();
+        const { query } = parseQuery(this.input.value, this.prefixes);
         if (!query) {
             this.showResults([], 'hint');
             return;
@@ -183,13 +364,13 @@ class IconSearch {
         this.showStatus('loading');
         this.grid.setAttribute('aria-busy', 'true');
         try {
-            const url = urlWith(this.options.searchUrl, { query, prefixes: this.selectedPrefixes().join(',') });
+            const url = urlWith(this.config.searchUrl, { query, prefixes: this.selectedPrefixes().join(',') });
             const response = await fetch(url, { signal: this.searchController.signal, headers: { Accept: 'application/json' } });
             if (!response.ok) {
                 throw new Error(`Icon search failed with status ${response.status}`);
             }
             const icons = await response.json();
-            this.showResults(icons, icons.length ? null : 'empty');
+            this.showResults(icons, icons.length ? 'results' : 'empty');
         } catch (error) {
             if (error.name !== 'AbortError') {
                 this.showResults([], 'error');
@@ -197,76 +378,109 @@ class IconSearch {
         }
     }
 
-    showStatus(state) {
-        this.status.textContent = state ? this.status.dataset[state] : '';
-        this.status.hidden = !state;
-        this.element.dataset.iconstypeState = state || 'results';
+    showStatus(state, count = 0) {
+        this.element.dataset.iconstypeState = state;
+        this.status.textContent = this.status.dataset[state].replace('%count%', count);
+        this.placeCard();
     }
 
     showResults(icons, state) {
         this.grid.removeAttribute('aria-busy');
-        this.grid.replaceChildren(...icons.map((icon) => this.iconButton(icon)));
-        this.showStatus(state);
+        this.activeIndex = -1;
+        this.grid.replaceChildren(...icons.map((icon, index) => this.optionElement(icon, index)));
+        this.grid.scrollTop = 0;
+        this.showStatus(state, icons.length);
+        this.setActive(-1);
     }
 
-    iconButton(icon) {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'iconstype-option';
-        button.dataset.icon = icon.name;
-        button.title = icon.name;
-        button.setAttribute('aria-label', icon.name);
-        button.setAttribute('aria-pressed', String(icon.name === this.input.value.trim()));
-        button.innerHTML = icon.svg;
-        return button;
+    optionElement(icon, index) {
+        const option = document.createElement('div');
+        option.id = `${this.grid.id}-${index}`;
+        option.className = 'iconstype-option';
+        option.dataset.icon = icon.name;
+        option.title = icon.name;
+        option.setAttribute('role', 'option');
+        option.setAttribute('aria-label', icon.name);
+        option.setAttribute('aria-selected', 'false');
+        option.toggleAttribute('aria-current', icon.name === this.committed);
+        option.innerHTML = icon.svg;
+        return option;
+    }
+
+    optionElements() {
+        return Array.from(this.grid.children);
+    }
+
+    setActive(index) {
+        const options = this.optionElements();
+        options[this.activeIndex]?.setAttribute('aria-selected', 'false');
+        this.activeIndex = index;
+        const active = options[index];
+        this.footer.textContent = active ? active.dataset.icon : this.status.textContent;
+        if (!active) {
+            this.input.removeAttribute('aria-activedescendant');
+            return;
+        }
+        active.setAttribute('aria-selected', 'true');
+        this.input.setAttribute('aria-activedescendant', active.id);
+        active.scrollIntoView({ block: 'nearest' });
     }
 
     onGridClick(event) {
-        const button = event.target.closest('.iconstype-option');
-        if (button) {
-            this.choose(button.dataset.icon, button.innerHTML);
+        const option = event.target.closest('.iconstype-option');
+        if (option) {
+            this.choose(option.dataset.icon, option.innerHTML);
+        }
+    }
+
+    onGridHover(event) {
+        const option = event.target.closest('.iconstype-option');
+        if (option) {
+            this.setActive(this.optionElements().indexOf(option));
         }
     }
 
     choose(name, svg) {
         this.input.value = name;
+        this.committed = name;
         this.previewController?.abort();
         this.debouncedPreview.cancel();
         this.showPreview(svg);
         this.refreshClearButton();
-        this.input.dispatchEvent(new Event('input', { bubbles: true }));
-        this.input.dispatchEvent(new Event('change', { bubbles: true }));
-        this.close(true);
+        this.close();
+        this.notifyChange();
     }
 
     clear() {
         this.input.value = '';
+        this.committed = '';
         this.showPreview('');
         this.refreshClearButton();
-        this.input.dispatchEvent(new Event('input', { bubbles: true }));
-        this.input.dispatchEvent(new Event('change', { bubbles: true }));
+        this.notifyChange();
         this.input.focus();
+        if (this.isOpen()) {
+            this.search();
+        }
     }
 
-    onInputTyped() {
-        this.refreshClearButton();
-        this.debouncedPreview();
+    notifyChange() {
+        this.input.dispatchEvent(new Event('input', { bubbles: true }));
+        this.input.dispatchEvent(new Event('change', { bubbles: true }));
     }
 
     refreshClearButton() {
-        this.clearButton.hidden = this.input.value.trim() === '' || this.input.disabled || this.input.readOnly;
+        this.clearButton.hidden = this.input.value.trim() === '' || this.isLocked();
     }
 
-    async refreshPreview() {
+    async refreshPreview(icon) {
         this.previewController?.abort();
-        const icon = this.input.value.trim();
         if (!ICON_PATTERN.test(icon)) {
             this.showPreview('');
             return;
         }
         this.previewController = new AbortController();
         try {
-            const response = await fetch(urlWith(this.options.svgUrl, { icon }), { signal: this.previewController.signal });
+            const response = await fetch(urlWith(this.config.svgUrl, { icon }), { signal: this.previewController.signal });
             this.showPreview(response.ok ? (await response.json()).svg : '');
         } catch (error) {
             if (error.name !== 'AbortError') {
@@ -280,53 +494,9 @@ class IconSearch {
         this.element.classList.toggle('iconstype--has-preview', Boolean(svg));
     }
 
-    onSearchKeydown(event) {
-        if (event.key === 'Enter') {
-            event.preventDefault();
-            this.search();
-            return;
-        }
-        if (event.key === 'ArrowDown') {
-            event.preventDefault();
-            this.focusOption(0);
-        }
-    }
-
-    onGridKeydown(event) {
-        const options = Array.from(this.grid.querySelectorAll('.iconstype-option'));
-        const current = options.indexOf(document.activeElement);
-        const target = this.targetIndex(event.key, current, options.length);
-        if (current === -1 || target === null) {
-            return;
-        }
-        event.preventDefault();
-        if (target < 0) {
-            this.searchInput.focus();
-            return;
-        }
-        this.focusOption(Math.min(target, options.length - 1));
-    }
-
-    targetIndex(key, current, count) {
-        const columns = this.columnCount();
-        const moves = {
-            ArrowRight: current + 1,
-            ArrowLeft: current - 1,
-            ArrowDown: current + columns < count ? current + columns : current,
-            ArrowUp: current - columns,
-            Home: 0,
-            End: count - 1,
-        };
-        return key in moves ? moves[key] : null;
-    }
-
     columnCount() {
         const columns = getComputedStyle(this.grid).gridTemplateColumns.split(' ').filter(Boolean);
         return Math.max(1, columns.length);
-    }
-
-    focusOption(index) {
-        this.grid.querySelectorAll('.iconstype-option')[index]?.focus();
     }
 }
 

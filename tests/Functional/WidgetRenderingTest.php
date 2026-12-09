@@ -44,6 +44,25 @@ final class WidgetRenderingTest extends TestCase
         self::assertStringContainsString('<option value="tabler" selected>tabler</option>', $html);
     }
 
+    public function testTheInputIsAComboboxThatControlsTheListbox(): void
+    {
+        $html = $this->renderWidget(new TestKernel(stimulus: true));
+
+        self::assertMatchesRegularExpression('/<input type="text" id="icon"[^>]*role="combobox"[^>]*aria-autocomplete="list"[^>]*aria-expanded="false"[^>]*aria-controls="icon_iconstype_listbox"/', $html);
+        self::assertStringContainsString('<div class="iconstype-grid" id="icon_iconstype_listbox" role="listbox"', $html);
+        self::assertStringNotContainsString('iconstype-search', $html);
+    }
+
+    public function testTheCardIsAManualPopover(): void
+    {
+        $html = $this->renderWidget(new TestKernel(stimulus: false));
+
+        self::assertStringContainsString('<div class="iconstype-card" id="icon_iconstype_card" popover="manual"', $html);
+        self::assertStringContainsString('class="iconstype-trigger" tabindex="-1"', $html);
+        self::assertStringContainsString('data-results="Icons found: %count%"', $html);
+        self::assertStringContainsString('<p class="iconstype-footer" aria-hidden="true"></p>', $html);
+    }
+
     private function renderWidget(TestKernel $kernel): string
     {
         $kernel->boot();
