@@ -49,6 +49,15 @@ export function parseQuery(value, prefixes) {
     return { prefix: prefixes.includes(first) ? first : null, query: searchWords(rest.join(' ')) };
 }
 
+function foldText(text) {
+    return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
+export function filterSets(sets, query) {
+    const words = foldText(query).split(/\s+/).filter(Boolean);
+    return sets.filter((set) => words.every((word) => foldText(`${set.name} ${set.prefix}`).includes(word)));
+}
+
 export function isExternalChange(event, notifying) {
     return !event.isTrusted && !notifying;
 }
@@ -89,6 +98,203 @@ export function cardPosition(anchor, card, viewport) {
     };
 }
 
+class SetPicker {
+    constructor(element, select, callbacks) {
+        this.select = select;
+        this.callbacks = callbacks;
+        this.root = element;
+        this.button = element.querySelector('.iconstype-set-button');
+        this.nameLabel = element.querySelector('.iconstype-set-name');
+        this.panel = element.querySelector('.iconstype-set-panel');
+        this.filter = element.querySelector('.iconstype-set-filter');
+        this.list = element.querySelector('.iconstype-set-list');
+        this.emptyLine = element.querySelector('.iconstype-set-empty');
+        this.details = new Map();
+        this.activeIndex = -1;
+        this.listeners = [
+            [this.button, 'click', () => this.toggle()],
+            [this.filter, 'input', () => this.render()],
+            [this.filter, 'keydown', (event) => this.onFilterKeydown(event)],
+            [this.list, 'click', (event) => this.onListClick(event)],
+            [this.list, 'mouseover', (event) => this.onListHover(event)],
+        ];
+    }
+
+    connect() {
+        this.listeners.forEach(([target, type, listener]) => target.addEventListener(type, listener));
+    }
+
+    disconnect() {
+        this.listeners.forEach(([target, type, listener]) => target.removeEventListener(type, listener));
+    }
+
+    isOpen() {
+        return !this.panel.hidden;
+    }
+
+    fill(sets) {
+        sets.forEach((set) => this.details.set(set.prefix, set));
+        this.showSelected();
+    }
+
+    showSelected() {
+        this.nameLabel.textContent = this.select.selectedOptions[0]?.text ?? '';
+    }
+
+    toggle() {
+        if (this.isOpen()) {
+            this.close();
+            this.button.focus();
+            return;
+        }
+        this.open();
+    }
+
+    open() {
+        this.panel.hidden = false;
+        this.button.setAttribute('aria-expanded', 'true');
+        this.root.classList.add('iconstype--choosing-set');
+        this.filter.value = '';
+        this.render();
+        this.activate(Math.max(0, this.optionElements().findIndex((option) => option.dataset.prefix === this.select.value)));
+        this.filter.focus();
+        this.callbacks.resized();
+    }
+
+    close() {
+        if (!this.isOpen()) {
+            return;
+        }
+        this.panel.hidden = true;
+        this.button.setAttribute('aria-expanded', 'false');
+        this.root.classList.remove('iconstype--choosing-set');
+        this.filter.removeAttribute('aria-activedescendant');
+        this.callbacks.resized();
+    }
+
+    choices() {
+        return Array.from(this.select.options).map((option) => ({ prefix: option.value, name: option.text, ...this.details.get(option.value) }));
+    }
+
+    render() {
+        const choices = filterSets(this.choices(), this.filter.value);
+        this.list.replaceChildren(...choices.map((choice, index) => this.optionElement(choice, index)));
+        this.emptyLine.textContent = choices.length ? '' : this.emptyLine.dataset.empty;
+        this.activeIndex = -1;
+        this.activate(choices.length ? 0 : -1);
+    }
+
+    optionElement(choice, index) {
+        const option = document.createElement('div');
+        option.id = `${this.list.id}-${index}`;
+        option.className = 'iconstype-set-option';
+        option.dataset.prefix = choice.prefix;
+        option.setAttribute('role', 'option');
+        option.setAttribute('aria-selected', 'false');
+        option.toggleAttribute('aria-current', choice.prefix === this.select.value);
+        option.append(this.part('name', choice.name), this.part('prefix', choice.prefix), this.part('count', this.countText(choice.total)), this.samplesPart(choice.samples));
+        return option;
+    }
+
+    part(name, text) {
+        const part = document.createElement('span');
+        part.className = `iconstype-set-option-${name}`;
+        part.textContent = text;
+        return part;
+    }
+
+    samplesPart(samples = []) {
+        const part = this.part('samples', '');
+        part.setAttribute('aria-hidden', 'true');
+        part.innerHTML = samples.join('');
+        return part;
+    }
+
+    countText(total) {
+        if (total == null) {
+            return '';
+        }
+        const count = new Intl.NumberFormat(document.documentElement.lang || undefined).format(total);
+        return this.list.dataset.count.replace('%count%', count);
+    }
+
+    optionElements() {
+        return Array.from(this.list.children);
+    }
+
+    activate(index) {
+        const options = this.optionElements();
+        options[this.activeIndex]?.setAttribute('aria-selected', 'false');
+        this.activeIndex = index;
+        const active = options[index];
+        if (!active) {
+            this.filter.removeAttribute('aria-activedescendant');
+            return;
+        }
+        active.setAttribute('aria-selected', 'true');
+        this.filter.setAttribute('aria-activedescendant', active.id);
+        active.scrollIntoView({ block: 'nearest' });
+    }
+
+    onFilterKeydown(event) {
+        const count = this.optionElements().length;
+        const targets = { ArrowDown: this.activeIndex + 1, ArrowUp: this.activeIndex - 1, Home: 0, End: count - 1 };
+        if (event.key in targets) {
+            event.preventDefault();
+            this.activate(clamp(targets[event.key], 0, count - 1));
+            return;
+        }
+        this.onFilterCommand(event);
+    }
+
+    onFilterCommand(event) {
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            this.chooseActive();
+            return;
+        }
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            this.close();
+            this.button.focus();
+            return;
+        }
+        if (event.key === 'Tab') {
+            this.close();
+        }
+    }
+
+    chooseActive() {
+        const active = this.optionElements()[this.activeIndex];
+        if (active) {
+            this.choose(active.dataset.prefix);
+        }
+    }
+
+    onListClick(event) {
+        const option = event.target.closest('.iconstype-set-option');
+        if (option) {
+            this.choose(option.dataset.prefix);
+        }
+    }
+
+    onListHover(event) {
+        const option = event.target.closest('.iconstype-set-option');
+        if (option) {
+            this.activate(this.optionElements().indexOf(option));
+        }
+    }
+
+    choose(prefix) {
+        this.close();
+        this.select.value = prefix;
+        this.showSelected();
+        this.select.dispatchEvent(new Event('change'));
+        this.callbacks.chosen();
+    }
+}
+
 class IconSearch {
     constructor(element, config) {
         this.element = element;
@@ -101,6 +307,7 @@ class IconSearch {
         this.preview = element.querySelector('.iconstype-preview');
         this.card = element.querySelector('.iconstype-card');
         this.setSelect = element.querySelector('.iconstype-set');
+        this.setPicker = new SetPicker(element, this.setSelect, { chosen: () => this.input.focus(), resized: () => this.placeCard() });
         this.status = element.querySelector('.iconstype-status');
         this.grid = element.querySelector('.iconstype-grid');
         this.footer = element.querySelector('.iconstype-footer');
@@ -136,6 +343,7 @@ class IconSearch {
 
     connect() {
         this.listeners.forEach(([target, type, listener]) => target.addEventListener(type, listener));
+        this.setPicker.connect();
         this.trigger.disabled = this.isLocked();
         this.anchorCard();
         this.moreObserver = new IntersectionObserver((entries) => this.onMoreRowSeen(entries), { root: this.grid, rootMargin: '0px 0px 96px 0px' });
@@ -146,6 +354,7 @@ class IconSearch {
     disconnect() {
         this.close();
         this.listeners.forEach(([target, type, listener]) => target.removeEventListener(type, listener));
+        this.setPicker.disconnect();
         this.debouncedSearch.cancel();
         this.debouncedPreview.cancel();
         this.moreObserver.disconnect();
@@ -217,6 +426,7 @@ class IconSearch {
         if (!this.isOpen()) {
             return;
         }
+        this.setPicker.close();
         this.card.hidePopover();
         this.setExpanded(false);
         window.removeEventListener('scroll', this.onViewportChange, { capture: true });
@@ -286,6 +496,7 @@ class IconSearch {
         }
         this.refreshClearButton();
         this.open();
+        this.setPicker.close();
         this.setActive(-1);
         this.grid.setAttribute('aria-busy', 'true');
         this.syncSetWithValue();
@@ -340,6 +551,7 @@ class IconSearch {
         const { prefix } = parseQuery(this.input.value, this.prefixes);
         if (prefix) {
             this.setSelect.value = prefix;
+            this.setPicker.showSelected();
         }
     }
 
@@ -358,6 +570,7 @@ class IconSearch {
         this.prefixes = sets.map((set) => set.prefix);
         this.setSelect.replaceChildren(this.setSelect.options[0], ...sets.map((set) => new Option(set.name, set.prefix)));
         this.setSelect.value = this.prefixes.includes(selected) ? selected : '';
+        this.setPicker.fill(sets);
     }
 
     async search() {

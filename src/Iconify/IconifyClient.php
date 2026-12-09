@@ -9,6 +9,8 @@ use Symfony\Contracts\HttpClient\ResponseInterface;
 final readonly class IconifyClient
 {
     private const ENDPOINT = 'https://api.iconify.design';
+    private const SAMPLES_PER_SET = 2;
+    private const MAX_SAMPLE_BYTES = 800;
 
     public function __construct(
         private HttpClientInterface $httpClient,
@@ -19,11 +21,15 @@ final readonly class IconifyClient
     /**
      * @param string[] $prefixes
      *
-     * @return list<array{prefix: string, name: string}>
+     * @return list<array{prefix: string, name: string, total: int|null, samples: list<string>}>
      */
     public function sets(array $prefixes): array
     {
-        return array_map(fn (string $prefix) => ['prefix' => $prefix, 'name' => $this->setName($prefix)], $prefixes);
+        return $this->cache->get('iconstype.sets.'.hash('xxh128', implode(',', $prefixes)), function () use ($prefixes) {
+            $svgs = $this->fetchSvgs(array_merge(...array_map($this->sampleNames(...), $prefixes)));
+
+            return array_map(fn (string $prefix) => $this->describeSet($prefix, $svgs), $prefixes);
+        });
     }
 
     /**
@@ -75,6 +81,45 @@ final readonly class IconifyClient
     public function svg(string $icon): ?string
     {
         return $this->cache->get('iconstype.svg.'.hash('xxh128', $icon), fn () => $this->fetchSvgs([$icon])[$icon] ?? null);
+    }
+
+    /**
+     * @return string[] names as "prefix:name"
+     */
+    private function sampleNames(string $prefix): array
+    {
+        $samples = \array_slice($this->collections()[$prefix]['samples'] ?? [], 0, self::SAMPLES_PER_SET + 1);
+
+        return array_map(static fn (string $name) => $prefix.':'.$name, $samples);
+    }
+
+    /**
+     * @param array<string, string> $svgs
+     *
+     * @return array{prefix: string, name: string, total: int|null, samples: list<string>}
+     */
+    private function describeSet(string $prefix, array $svgs): array
+    {
+        return [
+            'prefix' => $prefix,
+            'name' => $this->setName($prefix),
+            'total' => $this->collections()[$prefix]['total'] ?? null,
+            'samples' => $this->lightSamples(array_intersect_key($svgs, array_flip($this->sampleNames($prefix)))),
+        ];
+    }
+
+    /**
+     * Detailed illustrations are heavy and unreadable at the size of a sample.
+     *
+     * @param array<string, string> $svgs
+     *
+     * @return list<string>
+     */
+    private function lightSamples(array $svgs): array
+    {
+        $light = array_filter($svgs, static fn (string $svg) => \strlen($svg) <= self::MAX_SAMPLE_BYTES);
+
+        return \array_slice(array_values($light), 0, self::SAMPLES_PER_SET);
     }
 
     private function collections(): array

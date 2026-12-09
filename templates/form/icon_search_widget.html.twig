@@ -1,6 +1,7 @@
 {% block icon_search_widget -%}
     {%- set card_id = id ~ '_iconstype_card' -%}
     {%- set listbox_id = id ~ '_iconstype_listbox' -%}
+    {%- set set_list_id = id ~ '_iconstype_set_list' -%}
     {%- set config = {
         'sets-url': path('iconstype_sets', iconstype_scope),
         'search-url': path('iconstype_search', iconstype_scope),
@@ -36,15 +37,24 @@
             </button>
         </div>
         <div class="iconstype-card" id="{{ card_id }}" popover="manual" role="group" aria-label="{{ 'Icon picker'|trans({}, 'IconsTypeBundle') }}">
-            <label class="iconstype-filters">
-                <span class="iconstype-set-label">{{ 'Icon set'|trans({}, 'IconsTypeBundle') }}</span>
-                <select class="iconstype-set">
+            <div class="iconstype-filters">
+                <span class="iconstype-set-label" id="{{ id }}_iconstype_set_label">{{ 'Icon set'|trans({}, 'IconsTypeBundle') }}</span>
+                <button type="button" class="iconstype-set-button" id="{{ id }}_iconstype_set_button" aria-haspopup="listbox" aria-expanded="false" aria-controls="{{ set_list_id }}" aria-labelledby="{{ id }}_iconstype_set_label {{ id }}_iconstype_set_button">
+                    <span class="iconstype-set-name">{{ default_icon_set ?: 'All sets'|trans({}, 'IconsTypeBundle') }}</span>
+                    <svg class="iconstype-chevron" viewBox="0 0 16 16" width="1em" height="1em" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </button>
+                <select class="iconstype-set" aria-labelledby="{{ id }}_iconstype_set_label" hidden>
                     <option value="">{{ 'All sets'|trans({}, 'IconsTypeBundle') }}</option>
                     {%- for prefix in icon_sets %}
                         <option value="{{ prefix }}"{% if prefix == default_icon_set %} selected{% endif %}>{{ prefix }}</option>
                     {%- endfor %}
                 </select>
-            </label>
+            </div>
+            <div class="iconstype-set-panel" hidden>
+                <input type="text" class="iconstype-set-filter" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="{{ set_list_id }}" aria-label="{{ 'Filter icon sets'|trans({}, 'IconsTypeBundle') }}" placeholder="{{ 'Filter icon sets'|trans({}, 'IconsTypeBundle') }}" autocomplete="off" spellcheck="false">
+                <div class="iconstype-set-list" id="{{ set_list_id }}" role="listbox" aria-label="{{ 'Icon sets'|trans({}, 'IconsTypeBundle') }}" data-count="{{ '%count% icons'|trans({}, 'IconsTypeBundle') }}"></div>
+                <p class="iconstype-set-empty" role="status" data-empty="{{ 'No set matches this filter.'|trans({}, 'IconsTypeBundle') }}"></p>
+            </div>
             <p class="iconstype-status" role="status"
                 data-hint="{{ 'Type a word to search, for example "house".'|trans({}, 'IconsTypeBundle') }}"
                 data-loading="{{ 'Loading icons…'|trans({}, 'IconsTypeBundle') }}"

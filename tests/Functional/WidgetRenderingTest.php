@@ -55,6 +55,19 @@ final class WidgetRenderingTest extends TestCase
         self::assertStringContainsString('<option value="tabler" selected>tabler</option>', $html);
     }
 
+    public function testTheSetPickerKeepsAHiddenSelectAndAFilterableListbox(): void
+    {
+        $html = $this->renderWidget(new TestKernel(stimulus: true));
+
+        self::assertStringContainsString('<select class="iconstype-set" aria-labelledby="icon_iconstype_set_label" hidden>', $html);
+        self::assertMatchesRegularExpression('/<button type="button" class="iconstype-set-button"[^>]*aria-haspopup="listbox" aria-expanded="false" aria-controls="icon_iconstype_set_list"/', $html);
+        self::assertStringContainsString('<span class="iconstype-set-name">tabler</span>', $html);
+        self::assertStringContainsString('<div class="iconstype-set-panel" hidden>', $html);
+        self::assertMatchesRegularExpression('/<input type="text" class="iconstype-set-filter" role="combobox"[^>]*aria-controls="icon_iconstype_set_list"/', $html);
+        self::assertStringContainsString('<div class="iconstype-set-list" id="icon_iconstype_set_list" role="listbox"', $html);
+        self::assertStringContainsString('data-count="%count% icons"', $html);
+    }
+
     public function testTheInputIsAComboboxThatControlsTheListbox(): void
     {
         $html = $this->renderWidget(new TestKernel(stimulus: true));

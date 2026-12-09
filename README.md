@@ -5,8 +5,10 @@
 
 - The field is a text input with a preview of the icon on the right. It is a
   combobox: typing in it opens a card under the field and searches as you type.
-- The card holds a select to choose the icon set, and a grid of icons. Changing
-  the set runs the search again with the same words.
+- The card holds a set picker and a grid of icons. The set picker is a button
+  that opens a filterable list of the allowed sets, with the name, the prefix,
+  the number of icons and two sample icons of each set. Choosing a set runs the
+  search again with the same words.
 - Before the user types, the grid shows every icon of the selected set. More
   icons load as the user scrolls (see `display_all_icons`).
 - A click on an icon, or `Enter` on the active icon, writes `prefix:name` into the
@@ -80,6 +82,10 @@ The widget sends the `include_fonts` and `exclude_fonts` lists of its field with
 every request, signed with `kernel.secret`. The server checks the signature and
 the sets of Iconify, so a changed URL cannot reach an excluded set. A request for
 a set that the field does not allow gets a `400` response.
+
+`/_icons-type/sets` returns `prefix`, `name`, `total` and `samples` (up to two
+small SVGs) for each allowed set. The bundle renders the samples once and caches
+the list.
 
 `/_icons-type/browse` takes `prefix` (empty for the first allowed set), `offset`
 and `limit` (96 at most). It returns `prefix`, `name`, `total`, `next` (the next
@@ -327,6 +333,10 @@ or on a parent element:
 | `--iconstype-cell-size`            | size of a cell in the grid            |
 | `--iconstype-icon-size`            | size of the icons                     |
 | `--iconstype-grid-height`          | maximum height of the grid            |
+| `--iconstype-set-list-height`      | maximum height of the list of sets    |
+
+The set picker keeps the current set in a hidden `<select class="iconstype-set">`.
+Its value is the prefix, or an empty string for "All sets".
 
 `--iconstype-z-index` is still defined but has no effect: the card is in the top
 layer, above every `z-index`.
@@ -346,6 +356,11 @@ marks the active icon. The footer of the card shows the name of the active icon.
   submits the form while the card is open.
 - `Escape` closes the card and restores the last value. Inside a `<dialog>`, this
   `Escape` does not close the dialog.
+- In the set picker, the filter field has the focus. Typing filters the sets by
+  name or prefix, without case or accents. `Arrow up`, `Arrow down`, `Home` and
+  `End` move in the list, `Enter` chooses the set and moves the focus back to the
+  field, and `Escape` closes the list only, not the card or the dialog.
+- Typing a known prefix such as `tabler:` in the field selects that set in the picker.
 - `Tab` leaves the field. The icon button is not in the tab order, as the pattern
   recommends; the set select is.
 

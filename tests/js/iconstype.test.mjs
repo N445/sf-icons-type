@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cardPosition, isCommittable, isExternalChange, nextActiveIndex, parseQuery } from '../../assets/dist/iconstype.js';
+import { cardPosition, filterSets, isCommittable, isExternalChange, nextActiveIndex, parseQuery } from '../../assets/dist/iconstype.js';
 
 const viewport = { width: 800, height: 600 };
 const card = { width: 300, height: 200 };
@@ -50,4 +50,21 @@ test('isExternalChange accepts only a change dispatched by other code', () => {
     assert.equal(isExternalChange({ isTrusted: false }, false), true);
     assert.equal(isExternalChange({ isTrusted: true }, false), false);
     assert.equal(isExternalChange({ isTrusted: false }, true), false);
+});
+
+test('filterSets matches the name and the prefix, ignoring case and accents', () => {
+    const sets = [
+        { prefix: '', name: 'Tous' },
+        { prefix: 'tabler', name: 'Tabler Icons' },
+        { prefix: 'mdi', name: 'Material Design Icons' },
+        { prefix: 'emojione', name: 'Émoji One' },
+    ];
+    const prefixes = (query) => filterSets(sets, query).map((set) => set.prefix);
+
+    assert.deepEqual(prefixes(''), ['', 'tabler', 'mdi', 'emojione']);
+    assert.deepEqual(prefixes('TABLER'), ['tabler']);
+    assert.deepEqual(prefixes('mdi'), ['mdi']);
+    assert.deepEqual(prefixes('emoji one'), ['emojione']);
+    assert.deepEqual(prefixes('design icons'), ['mdi']);
+    assert.deepEqual(prefixes('nothing'), []);
 });

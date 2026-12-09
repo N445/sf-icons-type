@@ -75,16 +75,28 @@ final class IconsControllerTest extends TestCase
         self::assertNull($this->searchUrl());
     }
 
-    public function testSetsReturnsTheAllowedSetsWithTheirNames(): void
+    public function testSetsReturnsTheAllowedSetsWithTheirNamesCountsAndSamples(): void
     {
-        self::assertSame(
-            [['prefix' => 'lucide', 'name' => 'Lucide'], ['prefix' => 'tabler', 'name' => 'Tabler Icons']],
-            $this->json($this->controller()->sets($this->scoped([], ['mdi']))),
-        );
-        self::assertSame(
-            [['prefix' => 'tabler', 'name' => 'Tabler Icons']],
-            $this->json($this->controller()->sets($this->scoped(['tabler', 'unknown']))),
-        );
+        $sets = $this->json($this->controller()->sets($this->scoped([], ['mdi'])));
+
+        self::assertSame(['lucide', 'tabler'], array_column($sets, 'prefix'));
+        self::assertSame(['Lucide', 'Tabler Icons'], array_column($sets, 'name'));
+        self::assertSame([2181, null], array_column($sets, 'total'));
+        self::assertCount(2, $sets[0]['samples']);
+        self::assertStringContainsString('<path d="M1 1"/>', $sets[0]['samples'][0]);
+        self::assertSame([], $sets[1]['samples']);
+        self::assertSame(['tabler'], array_column($this->json($this->controller()->sets($this->scoped(['tabler', 'unknown']))), 'prefix'));
+    }
+
+    public function testSetsAreCached(): void
+    {
+        $controller = $this->controller();
+
+        $controller->sets($this->scoped(['lucide']));
+        $count = \count($this->requestedUrls);
+        $controller->sets($this->scoped(['lucide']));
+
+        self::assertCount($count, $this->requestedUrls);
     }
 
     public function testBrowseReturnsOnePageOfTheSetWithTheNextOffset(): void
@@ -178,7 +190,11 @@ final class IconsControllerTest extends TestCase
 
         return match (parse_url($url, \PHP_URL_PATH)) {
             '/search' => new JsonMockResponse(['icons' => ['lucide:house', 'mdi:house', 'tabler:home', 'tabler:house', 'tabler:missing']]),
-            '/collections' => new JsonMockResponse(['lucide' => ['name' => 'Lucide'], 'tabler' => ['name' => 'Tabler Icons'], 'mdi' => ['name' => 'Material Design Icons']]),
+            '/collections' => new JsonMockResponse([
+                'lucide' => ['name' => 'Lucide', 'total' => 2181, 'samples' => ['house', 'star']],
+                'tabler' => ['name' => 'Tabler Icons'],
+                'mdi' => ['name' => 'Material Design Icons'],
+            ]),
             '/collection' => new JsonMockResponse('tabler' === $query['prefix']
                 ? ['prefix' => 'tabler', 'uncategorized' => array_map(static fn (int $number) => 'icon-'.$number, range(1, 200))]
                 : ['prefix' => $query['prefix'], 'uncategorized' => ['house', 'star'], 'categories' => ['Weather' => ['sun', 'moon', 'star']]]),
