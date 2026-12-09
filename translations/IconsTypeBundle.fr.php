@@ -11,7 +11,6 @@ return [
     '%count% icons' => '%count% icônes',
     'animated' => 'animée',
     'Animated' => 'Animé',
-    'Replay the animation' => 'Rejouer l’animation',
     'All sets' => 'Tous',
     'Icons' => 'Icônes',
     'Type a word to search, for example "house".' => 'Tapez un mot pour chercher, par exemple « house ».',

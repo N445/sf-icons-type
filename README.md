@@ -11,9 +11,8 @@
   search again with the same words.
 - Animated icons have a small play triangle in the corner of their cell, and
   "(animated)" in their accessible name. Hovering a cell, or reaching it with the
-  arrow keys, plays its animation again from the start. The footer of the card
-  has a replay button for the active icon when it is animated, and a click on
-  the preview next to the input plays the chosen icon again. Sets that Iconify
+  arrow keys, plays its animation again from the start. A click on the preview
+  next to the input plays the chosen icon again. Sets that Iconify
   tags "Contains Animations", such as `line-md`, have an "Animated" badge in the
   set picker.
 - Before the user types, the grid shows every icon of the selected set. More
@@ -347,7 +346,7 @@ or on a parent element:
 | `--iconstype-icon-size`            | size of the icons                     |
 | `--iconstype-grid-height`          | maximum height of the grid            |
 | `--iconstype-set-list-height`      | maximum height of the list of sets    |
-| `--iconstype-animated-color`       | animated badges and the replay button |
+| `--iconstype-animated-color`       | animated badges                       |
 
 The set picker keeps the current set in a hidden `<select class="iconstype-set">`.
 Its value is the prefix, or an empty string for "All sets".
@@ -379,8 +378,8 @@ marks the active icon. The footer of the card shows the name of the active icon.
 
 With `prefers-reduced-motion: reduce`, animated icons stop on insert: the widget
 calls `pauseAnimations()` and sets `animation-play-state: paused` on CSS
-animations. They play only on hover, on the active state, with the replay button
-or with a click on the preview. The icon button is not in the tab order, as the pattern
+animations. They play only on hover, on the active state or with a click on the
+preview. The icon button is not in the tab order, as the pattern
   recommends; the set select is.
 
 ## Tests

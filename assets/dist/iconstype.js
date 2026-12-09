@@ -342,7 +342,6 @@ class IconSearch {
         this.status = element.querySelector('.iconstype-status');
         this.grid = element.querySelector('.iconstype-grid');
         this.footer = element.querySelector('.iconstype-footer-text');
-        this.replayButton = element.querySelector('.iconstype-replay');
         this.committed = this.input.value.trim();
         this.notifying = false;
         this.activeIndex = -1;
@@ -367,7 +366,6 @@ class IconSearch {
             [this.clearButton, 'click', () => this.clear()],
             [this.setSelect, 'change', () => this.search()],
             [this.grid, 'click', (event) => this.onGridClick(event)],
-            [this.replayButton, 'click', () => this.replayActive()],
             [this.grid, 'mouseover', (event) => this.onGridHover(event)],
             [this.element, 'keydown', (event) => this.onEscape(event)],
             [this.element, 'focusout', (event) => this.onFocusOut(event)],
@@ -761,7 +759,6 @@ class IconSearch {
         this.activeIndex = index;
         const active = options[index];
         this.footer.textContent = active ? active.dataset.icon : this.status.textContent;
-        this.replayButton.hidden = !active?.hasAttribute('data-animated');
         if (changed) {
             this.replayActive();
         }
